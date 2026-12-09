@@ -1,6 +1,6 @@
 from datetime import UTC, datetime
 
-from sqlalchemy import JSON, Boolean, DateTime, ForeignKey, Integer, String, Text, UniqueConstraint
+from sqlalchemy import JSON, Boolean, DateTime, Float, ForeignKey, Integer, String, Text, UniqueConstraint
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from .db import Base
@@ -33,10 +33,10 @@ class Profile(Base):
     user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), unique=True)
     target_titles: Mapped[list[str]] = mapped_column(JSON, default=list)   # ["DevOps Engineer", "SRE"]
     skills: Mapped[list[str]] = mapped_column(JSON, default=list)          # ["kubernetes", "aws", ...]
-    years_experience: Mapped[float] = mapped_column(default=0)
+    years_experience: Mapped[float] = mapped_column(Float, default=0)
     locations: Mapped[list[str]] = mapped_column(JSON, default=list)       # ["Bengaluru", "Hyderabad"]
     remote_ok: Mapped[bool] = mapped_column(Boolean, default=True)
-    min_salary_lpa: Mapped[float | None] = mapped_column(default=None)
+    min_salary_lpa: Mapped[float | None] = mapped_column(Float, default=None)
     job_types: Mapped[list[str]] = mapped_column(JSON, default=lambda: ["full_time"])
     exclude_companies: Mapped[list[str]] = mapped_column(JSON, default=list)
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, onupdate=utcnow)
@@ -68,16 +68,16 @@ class Job(Base):
     company: Mapped[str] = mapped_column(String(200), index=True)
     location: Mapped[str] = mapped_column(String(300), default="")
     remote: Mapped[bool] = mapped_column(Boolean, default=False)
-    salary_min: Mapped[float | None] = mapped_column(default=None)  # yearly, in the posting's currency
-    salary_max: Mapped[float | None] = mapped_column(default=None)
+    salary_min: Mapped[float | None] = mapped_column(Float, default=None)  # yearly, in the posting's currency
+    salary_max: Mapped[float | None] = mapped_column(Float, default=None)
     currency: Mapped[str | None] = mapped_column(String(8), default=None)
     description: Mapped[str] = mapped_column(Text, default="")
     url: Mapped[str] = mapped_column(String(1000))
     posted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), default=None, index=True)
     # Read from the posting at ingest time (app/enrich.py); None when the posting doesn't say.
     skills: Mapped[list[str] | None] = mapped_column(JSON, default=None)
-    years_min: Mapped[float | None] = mapped_column(default=None)
-    years_max: Mapped[float | None] = mapped_column(default=None)
+    years_min: Mapped[float | None] = mapped_column(Float, default=None)
+    years_max: Mapped[float | None] = mapped_column(Float, default=None)
     level: Mapped[str | None] = mapped_column(String(12), default=None, index=True)  # entry, mid, senior, lead
     first_seen_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
     last_seen_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, index=True)
