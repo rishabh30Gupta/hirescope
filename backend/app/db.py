@@ -49,6 +49,8 @@ def _add_missing_columns() -> None:
 
 
 def init_db() -> None:
+    if not get_settings().auto_create_tables:
+        return  # schema managed by Alembic (migrations/)
     from . import models  # noqa: F401  (register tables)
 
     Base.metadata.create_all(engine)

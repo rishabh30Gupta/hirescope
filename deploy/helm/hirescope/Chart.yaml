@@ -1,0 +1,7 @@
+apiVersion: v2
+name: hirescope
+description: Hirescope job portal - API, website, hourly ingest CronJob and Postgres
+type: application
+version: 0.1.0
+appVersion: "0.1.0"
+home: https://github.com/rishabh30Gupta/hirescope

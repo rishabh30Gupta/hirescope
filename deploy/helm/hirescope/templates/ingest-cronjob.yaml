@@ -1,0 +1,43 @@
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: {{ include "hirescope.fullname" . }}-ingest
+  labels:
+    {{- include "hirescope.labels" (dict "root" . "component" "ingest") | nindent 4 }}
+spec:
+  schedule: {{ .Values.ingest.schedule | quote }}
+  concurrencyPolicy: Forbid        # never two ingests at once
+  successfulJobsHistoryLimit: 3
+  failedJobsHistoryLimit: 3
+  jobTemplate:
+    spec:
+      backoffLimit: {{ .Values.ingest.backoffLimit }}
+      activeDeadlineSeconds: {{ .Values.ingest.activeDeadlineSeconds }}
+      template:
+        metadata:
+          labels:
+            {{- include "hirescope.selectorLabels" (dict "root" . "component" "ingest") | nindent 12 }}
+        spec:
+          restartPolicy: Never
+          {{- with .Values.imagePullSecrets }}
+          imagePullSecrets:
+            {{- toYaml . | nindent 12 }}
+          {{- end }}
+          securityContext:
+            {{- toYaml .Values.podSecurityContext | nindent 12 }}
+            runAsUser: 10001
+          containers:
+            - name: ingest
+              image: "{{ .Values.image.api }}:{{ include "hirescope.tag" . }}"
+              imagePullPolicy: {{ .Values.image.pullPolicy }}
+              command: ["python", "-m", "app.ingest"]
+              env:
+                {{- include "hirescope.backendEnv" . | nindent 16 }}
+              resources:
+                {{- toYaml .Values.ingest.resources | nindent 16 }}
+              securityContext:
+                {{- toYaml .Values.securityContext | nindent 16 }}
+              volumeMounts:
+                - { name: tmp, mountPath: /tmp }
+          volumes:
+            - { name: tmp, emptyDir: {} }

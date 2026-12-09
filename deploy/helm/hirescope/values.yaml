@@ -1,0 +1,81 @@
+# Defaults. Environment values (image tag, host) live in the OpsPilot repo: gitops/values/hirescope.yaml.
+
+image:
+  # api and web are built from the same commit and share one tag (sha-<commit>, set by CI).
+  tag: ""                         # defaults to .Chart.AppVersion
+  pullPolicy: IfNotPresent
+  api: ghcr.io/rishabh30gupta/hirescope-api
+  web: ghcr.io/rishabh30gupta/hirescope-web
+
+imagePullSecrets: []              # e.g. [{name: ghcr}] while the GHCR packages are private
+
+# Every secret value comes from this Secret. On the cluster it is created by a SealedSecret
+# (OpsPilot: scripts/seal-hirescope-secrets.sh). Keys: JWT_SECRET, DATA_KEY, POSTGRES_PASSWORD,
+# and optionally ADZUNA_APP_ID, ADZUNA_APP_KEY.
+existingSecret: hirescope-secrets
+
+api:
+  replicas: 2
+  appEnv: prod                    # refuses to start without a real JWT_SECRET and DATA_KEY
+  corsOrigins: "http://hirescope.localhost:8081"
+  resources:
+    requests: { cpu: 50m, memory: 128Mi }
+    limits: { memory: 384Mi }
+
+web:
+  replicas: 2
+  resources:
+    requests: { cpu: 50m, memory: 128Mi }
+    limits: { memory: 384Mi }
+
+ingest:
+  schedule: "0 * * * *"           # hourly, like `python -m app.ingest --loop --interval 3600`
+  backoffLimit: 1
+  activeDeadlineSeconds: 1800
+  resources:
+    requests: { cpu: 50m, memory: 128Mi }
+    limits: { memory: 512Mi }
+
+postgres:
+  # In-cluster Postgres for the local cluster. For production point externalDatabase at a managed
+  # database or a CloudNativePG cluster and set enabled: false.
+  enabled: true
+  image: postgres:17-alpine
+  database: hirescope
+  user: hirescope
+  storage: 2Gi
+  storageClass: ""                # cluster default (local-path on k3d)
+  resources:
+    requests: { cpu: 50m, memory: 128Mi }
+    limits: { memory: 512Mi }
+
+externalDatabase:
+  # Used when postgres.enabled is false. Password still comes from existingSecret.POSTGRES_PASSWORD.
+  host: ""
+  port: 5432
+  database: hirescope
+  user: hirescope
+
+ingress:
+  enabled: true
+  className: traefik
+  host: hirescope.localhost
+
+serviceMonitor:
+  enabled: true
+  interval: 30s
+  labels: {}
+
+podDisruptionBudget:
+  enabled: true                   # keeps one api and one web pod up during node drains
+
+podSecurityContext:
+  runAsNonRoot: true
+  seccompProfile:
+    type: RuntimeDefault
+
+securityContext:
+  allowPrivilegeEscalation: false
+  readOnlyRootFilesystem: true
+  capabilities:
+    drop: ["ALL"]
