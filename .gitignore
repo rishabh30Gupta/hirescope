@@ -1,0 +1,25 @@
+# Python
+backend/.venv/
+__pycache__/
+.pytest_cache/
+.ruff_cache/
+*.db
+.env
+.env.*
+!.env.example
+
+# Node
+frontend/node_modules/
+frontend/.next/
+frontend/out/
+
+# OS / editor
+.DS_Store
+.vscode/
+.idea/
+
+# Build and tool output
+*.tsbuildinfo
+frontend/next-env.d.ts
+*.whl
+.claude/settings.local.json

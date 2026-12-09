@@ -1,0 +1,152 @@
+from datetime import UTC, datetime
+
+from app.db import SessionLocal
+from app.ingest import upsert
+from app.sources.base import NormalizedJob
+
+from .conftest import PROFILE, signup
+
+
+def _seed():
+    now = datetime.now(UTC)
+    jobs = [
+        NormalizedJob("greenhouse", "acme:1", "DevOps Engineer", "Acme", "https://acme.test/1", "Bengaluru, India",
+                      description="Kubernetes, AWS and Terraform. 1-3 years experience.", posted_at=now),
+        NormalizedJob("adzuna", "a2", "DevOps Engineer", "Acme", "https://adzuna.test/2", "Bengaluru",
+                      description="duplicate of the one above", posted_at=now),
+        NormalizedJob("lever", "beta:3", "Frontend Developer", "Beta", "https://beta.test/3", "Pune",
+                      description="React", posted_at=now),
+        NormalizedJob("greenhouse", "gamma:4", "Site Reliability Engineer", "Gamma", "https://gamma.test/4",
+                      "Remote", remote=True, description="Linux, AWS", posted_at=now),
+    ]
+    with SessionLocal() as db:
+        return upsert(db, jobs)
+
+
+def test_register_login_me(client):
+    headers = signup(client)
+    me = client.get("/api/auth/me", headers=headers).json()
+    assert me["email"] == "john.doe@example.com" and me["onboarded"] is False
+
+    r = client.post("/api/auth/login", data={"username": "John.Doe@Example.com", "password": "s3cret-pass"})
+    assert r.status_code == 200 and r.json()["access_token"]
+
+
+def test_duplicate_email_and_bad_password(client):
+    signup(client)
+    assert client.post("/api/auth/register", json={"name": "x", "email": "john.doe@example.com",
+                                                   "password": "another-pass"}).status_code == 409
+    bad = client.post("/api/auth/login", data={"username": "john.doe@example.com", "password": "nope-nope"})
+    assert bad.status_code == 401
+
+
+def test_requires_auth(client):
+    assert client.get("/api/jobs").status_code == 401
+
+
+def test_onboarding_flow(client):
+    h = signup(client)
+    assert client.put("/api/profile", json=PROFILE, headers=h).status_code == 200
+    r = client.put("/api/sources", json={"sources": ["greenhouse", "adzuna", "linkedin", "naukri"]}, headers=h)
+    assert r.status_code == 200
+    assert {s["key"] for s in r.json() if s["selected"]} == {"greenhouse", "adzuna", "linkedin", "naukri"}
+    assert client.get("/api/auth/me", headers=h).json()["onboarded"] is True
+
+    links = client.get("/api/quick-links", headers=h).json()
+    assert any(link["source"] == "linkedin" and "linkedin.com/jobs" in link["url"] for link in links)
+    assert all(link["source"] in {"linkedin", "naukri"} for link in links)
+
+
+def test_unknown_source_rejected(client):
+    h = signup(client)
+    assert client.put("/api/sources", json={"sources": ["monster"]}, headers=h).status_code == 422
+
+
+def test_feed_filters_dedupes_and_ranks(client):
+    h = signup(client)
+    client.put("/api/profile", json=PROFILE, headers=h)
+    client.put("/api/sources", json={"sources": ["greenhouse", "adzuna"]}, headers=h)  # no lever
+    assert _seed() == 4
+
+    feed = client.get("/api/jobs", headers=h).json()
+    titles = [(j["company"], j["title"]) for j in feed["jobs"]]
+    assert ("Beta", "Frontend Developer") not in titles          # lever not selected
+    assert titles.count(("Acme", "DevOps Engineer")) == 1         # duplicate across sources removed
+    assert feed["jobs"][0]["company"] == "Acme"                   # best match first
+    assert "kubernetes" in feed["jobs"][0]["matched_skills"]
+
+    remote = client.get("/api/jobs", params={"remote_only": True}, headers=h).json()
+    assert [j["company"] for j in remote["jobs"]] == ["Gamma"]
+
+
+def test_tracker(client):
+    h = signup(client)
+    client.put("/api/profile", json=PROFILE, headers=h)
+    client.put("/api/sources", json={"sources": ["greenhouse"]}, headers=h)
+    _seed()
+    job_id = client.get("/api/jobs", headers=h).json()["jobs"][0]["id"]
+
+    assert client.put(f"/api/jobs/{job_id}/status", json={"status": "applied"}, headers=h).json()["status"] == "applied"
+    assert [j["id"] for j in client.get("/api/jobs", params={"tab": "applied"}, headers=h).json()["jobs"]] == [job_id]
+    assert client.get("/api/jobs/stats", headers=h).json()["tracker"] == {"applied": 1}
+
+    client.put(f"/api/jobs/{job_id}/status", json={"status": "hidden"}, headers=h)
+    assert job_id not in [j["id"] for j in client.get("/api/jobs", headers=h).json()["jobs"]]
+
+    assert client.put(f"/api/jobs/{job_id}/status", json={"status": "bogus"}, headers=h).status_code == 422
+
+
+def test_health(client):
+    assert client.get("/healthz").json() == {"status": "ok"}
+    assert client.get("/readyz").status_code == 200
+    assert "hirescope_http_requests_total" in client.get("/metrics").text
+
+
+def test_freshness_filter_in_hours(client):
+    from datetime import timedelta
+
+    h = signup(client)
+    client.put("/api/profile", json=PROFILE, headers=h)
+    client.put("/api/sources", json={"sources": ["greenhouse"]}, headers=h)
+    now = datetime.now(UTC)
+    with SessionLocal() as db:
+        upsert(db, [
+            NormalizedJob("greenhouse", "new:1", "DevOps Engineer", "Fresh", "https://f.test/1", "Bengaluru",
+                          posted_at=now - timedelta(minutes=20)),
+            NormalizedJob("greenhouse", "old:2", "DevOps Engineer", "Older", "https://o.test/2", "Bengaluru",
+                          posted_at=now - timedelta(hours=5)),
+        ])
+    companies = lambda hours: {j["company"] for j in client.get(  # noqa: E731
+        "/api/jobs", params={"posted_within_hours": hours}, headers=h).json()["jobs"]}
+    assert companies(1) == {"Fresh"}
+    assert companies(24) == {"Fresh", "Older"}
+    assert client.get("/api/jobs", params={"posted_within_hours": 169}, headers=h).status_code == 422
+
+
+def test_platform_and_level_filters(client):
+    h = signup(client)
+    client.put("/api/profile", json=PROFILE, headers=h)
+    client.put("/api/sources", json={"sources": ["greenhouse", "lever"]}, headers=h)
+    now = datetime.now(UTC)
+    with SessionLocal() as db:
+        upsert(db, [
+            NormalizedJob("greenhouse", "s:1", "Senior DevOps Engineer", "Sen", "https://s.test/1", "Bengaluru",
+                          description="6+ years of experience with Kubernetes", posted_at=now),
+            NormalizedJob("lever", "j:2", "DevOps Engineer", "Jun", "https://j.test/2", "Bengaluru",
+                          description="0-2 years experience, AWS", posted_at=now),
+            NormalizedJob("lever", "u:3", "DevOps Engineer", "Unk", "https://u.test/3", "Bengaluru",
+                          description="Terraform", posted_at=now),
+        ])
+    get = lambda **p: client.get("/api/jobs", params=p, headers=h)  # noqa: E731
+    companies = lambda **p: {j["company"] for j in get(**p).json()["jobs"]}  # noqa: E731
+
+    assert companies(sources="lever") == {"Jun", "Unk"}
+    assert companies(levels="senior") == {"Sen"}
+    assert companies(levels="entry,unknown") == {"Jun", "Unk"}
+    assert companies(sources="greenhouse", levels="entry") == set()
+
+    job = next(j for j in get().json()["jobs"] if j["company"] == "Sen")
+    assert job["level"] == "senior" and job["years_min"] == 6 and job["first_seen_at"]
+
+    assert get(sources="linkedin").status_code == 422
+    assert get(levels="guru").status_code == 422

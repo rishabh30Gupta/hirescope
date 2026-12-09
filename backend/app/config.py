@@ -1,0 +1,67 @@
+"""Settings from environment variables (12-factor)."""
+
+from functools import lru_cache
+
+from pydantic_settings import BaseSettings, SettingsConfigDict
+
+DEFAULT_JWT_SECRET = "change-me-in-production"
+MIN_JWT_SECRET_LENGTH = 32
+
+
+class Settings(BaseSettings):
+    model_config = SettingsConfigDict(env_file=".env", extra="ignore")
+
+    # "dev" allows the built-in JWT secret; anything else (the Docker image sets "prod") requires a real one.
+    app_env: str = "dev"
+    database_url: str = "sqlite:///./hirescope.db"
+    jwt_secret: str = DEFAULT_JWT_SECRET
+    jwt_expiry_minutes: int = 60 * 24 * 7
+    # Fernet key that encrypts the application kit (phone, pay, answers) at rest.
+    # Generate: python -c "from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())"
+    # Empty in dev = a key derived from JWT_SECRET. Required outside dev.
+    data_key: str = ""
+    cors_origins: str = "http://localhost:3000"
+
+    # Adzuna (free key: developer.adzuna.com). Empty = Adzuna source disabled.
+    adzuna_app_id: str = ""
+    adzuna_app_key: str = ""
+    adzuna_country: str = "in"
+
+    # Company career boards to poll (Greenhouse / Lever / Ashby)
+    companies_file: str = "companies.yaml"
+
+    # How many days a job stays in the feed after it was last seen
+    job_ttl_days: int = 21
+
+    def check_jwt_secret(self) -> None:
+        """Refuse to start the API outside dev with the default or a short JWT secret."""
+        if self.app_env == "dev":
+            return
+        if self.jwt_secret == DEFAULT_JWT_SECRET or len(self.jwt_secret) < MIN_JWT_SECRET_LENGTH:
+            raise RuntimeError(
+                f"JWT_SECRET must be set to a random value of at least {MIN_JWT_SECRET_LENGTH} characters "
+                f"when APP_ENV={self.app_env!r}. Generate one with: openssl rand -hex 32"
+            )
+
+    def check_data_key(self) -> None:
+        """Refuse to start the API outside dev without a valid DATA_KEY."""
+        if self.app_env == "dev":
+            return
+        from cryptography.fernet import Fernet
+
+        try:
+            Fernet(self.data_key)
+        except ValueError:
+            raise RuntimeError(
+                f"DATA_KEY must be set to a Fernet key when APP_ENV={self.app_env!r}. Generate one with: "
+                'python -c "from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())"'
+            ) from None
+
+    @property
+    def cors_origin_list(self) -> list[str]:
+        return [o.strip() for o in self.cors_origins.split(",") if o.strip()]
+
+
+@lru_cache
+def get_settings() -> Settings:
+    return Settings()

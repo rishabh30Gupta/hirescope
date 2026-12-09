@@ -1,0 +1,64 @@
+# Hirescope
+
+A job portal for one job seeker at a time. A user signs up, describes the job they want (titles, skills, years, cities, remote, salary, companies to hide) or fills it from a resume, then picks sources. The dashboard lists jobs from those sources, scored 0-100 by fit, with an apply link and a small application tracker.
+
+This is also a DevOps portfolio project, so how it is built and shipped matters as much as the features. Website first, then Android and iOS (Expo) on the same API.
+
+## Layout
+
+```
+backend/    FastAPI API + ingest worker (same image)
+frontend/   Next.js 15 App Router website
+```
+
+### Backend (`backend/`)
+- Python 3.12+ (the owner runs 3.14). FastAPI, SQLAlchemy 2.0, pydantic-settings, PyJWT, cryptography, bcrypt, httpx, prometheus-client.
+- SQLite by default (`sqlite:///./hirescope.db`), Postgres via `DATABASE_URL` (psycopg 3). Tables are created with `create_all`; columns added later are listed in `db.ADDED_COLUMNS` and added on startup until Alembic replaces that.
+- `app/config.py` settings from env or `backend/.env`: `APP_ENV` (`dev` default; the Docker image sets `prod`, and outside dev the API refuses to start unless `JWT_SECRET` is non-default and at least 32 chars; the ingest worker doesn't check it), `DATABASE_URL`, `JWT_SECRET`, `DATA_KEY` (Fernet key for the application kit; dev derives one from `JWT_SECRET`, outside dev the API refuses to start without a valid one), `ADZUNA_APP_ID`, `ADZUNA_APP_KEY`, `COMPANIES_FILE`, `JOB_TTL_DAYS` (21, drops jobs not seen in that long).
+- `app/routers/auth.py`: `/api/auth/register`, `/api/auth/login` (form), `/api/auth/me`.
+- `app/routers/profile.py`: `GET/PUT /api/profile`, `POST /api/profile/resume` (multipart, PDF/DOCX/TXT, 2 MB, parsed in memory, never stored), `GET/PUT /api/sources`, `GET /api/quick-links`.
+- `app/routers/kit.py`: application kit. `GET/PUT/DELETE /api/kit` (phone, city, LinkedIn/GitHub/portfolio, notice, current/expected CTC in LPA, work authorization, relocate, intro, up to 20 custom Q&A), stored as one Fernet-encrypted blob (`app/crypto.py`, `ApplicationKit` table). `GET /api/jobs/{id}/kit` returns copy-ready fields (name/email from the account, years/skills from the profile, job's skills first) and a cover note drafted from facts only (`draft_note`).
+- `app/routers/jobs.py`: `GET /api/jobs` (tab, q, remote_only, min_score, `posted_within_hours` 1-168, `sources` and `levels` comma lists, limit, offset), `PUT /api/jobs/{id}/status`, `GET /api/jobs/stats`. Each job carries `first_seen_at` (when we fetched it), `level`, `years_min`, `years_max`.
+- `app/enrich.py`: reads each posting once at ingest: skills it asks for (the `resume.SKILLS` dictionary), years wanted (only numbers near words like "experience") and a level (`entry`/`mid`/`senior`/`lead`, from the title, else from years). Stored on `Job`; `ingest.backfill` fills older rows.
+- `app/matching.py`: transparent score. 45 skills (average of the posting's skills you cover and your skills it uses), 30 title, 15 location, 10 experience (stored years, else level, else a regex). Returns matched skills, missing skills (asked for by the job, not in your profile), reasons and a per-factor `breakdown`.
+- `app/resume.py`: rule-based resume parser (skills dictionary, titles, Indian cities, years from "N years" or merged date ranges). No LLM, no network.
+- `app/sources/`: Adzuna (needs free keys, country `in`, last 7 days) and public Greenhouse/Lever/Ashby board APIs listed in `companies.yaml`. Link-only "quick search" URLs for LinkedIn, Naukri, Indeed, Instahyre, Wellfound: those sites have no public job API and scraping them breaks their terms, so never scrape them.
+- `app/ingest.py`: `python -m app.ingest` runs once, `--loop --interval 3600` keeps polling. Dedupe by fingerprint (company|title|city); the feed keeps the best-scoring copy.
+- `app/check_companies.py`: checks every slug in `companies.yaml` (not verified yet, run it).
+- `/healthz`, `/readyz`, `/metrics` (Prometheus, `hirescope_http_requests_total`).
+- Tests: `.venv/bin/pytest -q` (43 pass). Lint: `.venv/bin/ruff check .` (line length 120).
+
+### Frontend (`frontend/`)
+- Next.js 15.5, React 19, TypeScript, plain CSS in `src/app/globals.css`, icons from `lucide-react`, fonts from `geist`.
+- `/api/*` is proxied to `API_INTERNAL_URL` (default `http://127.0.0.1:8000`) by a rewrite in `next.config.mjs`; in Kubernetes the ingress routes `/api` instead. `output: standalone`.
+- JWT kept in localStorage (`hirescope_token`); `src/lib/api.ts` is the only API client.
+- Pages: `/login`, `/signup` (form beside an example list), `/onboarding` (step 1 profile + resume upload, step 2 sources), `/kit` (edit the application kit), `/kit/[jobId]` (small pop-up window opened by the Answers button on a card: every answer with a copy button, editable cover note, "Open application"; meant to sit beside the employer's form), `/dashboard` (sidebar filters: search, minimum fit, posted within, remote, experience level, platform; pipeline counts, quick-search links; tabs; job list). Cards show level and years, posted time, and "From <platform> · fetched <time>". The platform filter only lists feed sources; LinkedIn and the other link-only sites never have jobs in the feed.
+
+### Design rules (from an unslop pass, keep them)
+- Graphite neutrals, one accent: teal `#0f766e`, only for the primary action, the selected tab and strong scores.
+- Geist for text, Geist Mono for numbers. Weights 400/500, sentence case, no trailing periods on labels or buttons, no exclamation marks, no emoji.
+- 4px spacing grid; radius 8 for controls, 12 for cards.
+- Signature: a score is a mono number over a thin 0-100 ruler (`Reading` in `components/Brand.tsx`). The best match (score >= 70) opens into a per-factor breakdown.
+- Motion only on hover/press, one curve `cubic-bezier(0.22, 1, 0.36, 1)`.
+
+## Run locally
+
+```bash
+cd backend && python3 -m venv .venv && .venv/bin/pip install -r requirements.txt
+.venv/bin/uvicorn app.main:app --port 8000
+cd frontend && npm install && API_INTERNAL_URL=http://127.0.0.1:8000 npm run dev
+cd backend && .venv/bin/python -m app.ingest      # load jobs
+```
+
+## Roadmap
+1. `docs/PLAN.md` and `docs/ARCHITECTURE.md`.
+2. docker-compose (postgres, api, worker, web), frontend Dockerfile, GitHub Actions CI (lint, test, build, Trivy scan, push to GHCR, bump the image tag in gitops values).
+3. Helm chart + ArgoCD app on OpsPilot (local k3d cluster in `~/opspilot`: Traefik on :8081, `*.localhost` hosts, kube-prometheus-stack, app-of-apps). Alembic migrations.
+4. Features: "Newest first" sort, daily Telegram/email digest, company watchlist, tailored resume bullets and referral message drafts, salary insights, application analytics.
+5. Browser extension (Chrome/Edge, Manifest V3) that fills Greenhouse, Lever and Ashby application forms from the kit; the user reviews and submits, it never submits by itself. Career pages can't be embedded (X-Frame-Options DENY) or filled across origins, so this is the way to autofill.
+6. Mobile apps with Expo on the same API.
+
+## Rules
+- The owner works at Vetty (background screening, FCRA). Never put real PII, real resumes, credentials, API keys or tokens in code, tests, fixtures or commits. Use synthetic data (John Doe, example.com). Secrets go in `.env` (git-ignored) or Sealed Secrets on the cluster.
+- Don't scrape LinkedIn, Naukri, Indeed or any site whose terms forbid it.
+- Keep the score explainable; no hidden ranking.

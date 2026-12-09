@@ -1,0 +1,52 @@
+# Company career boards Hirescope polls through each ATS's public job-board API.
+# slug = the board name in the company's careers URL:
+#   boards.greenhouse.io/<slug>   jobs.lever.co/<slug>   jobs.ashbyhq.com/<slug>
+#
+# Boards change over time. Run `python -m app.check_companies` to see which slugs
+# respond and how many jobs each has, then remove dead ones or add new ones.
+
+greenhouse:
+  - { name: Postman, slug: postman }
+  - { name: PhonePe, slug: phonepe }
+  - { name: Groww, slug: groww }
+  - { name: BrowserStack, slug: browserstack }
+  - { name: Druva, slug: druva }
+  - { name: Databricks, slug: databricks }
+  - { name: Cloudflare, slug: cloudflare }
+  - { name: Elastic, slug: elastic }
+  - { name: GitLab, slug: gitlab }
+  - { name: MongoDB, slug: mongodb }
+  - { name: Confluent, slug: confluent }
+  - { name: Twilio, slug: twilio }
+  - { name: Okta, slug: okta }
+  - { name: Rubrik, slug: rubrik }
+  - { name: Datadog, slug: datadog }
+  - { name: New Relic, slug: newrelic }
+  - { name: PagerDuty, slug: pagerduty }
+  - { name: Harness, slug: harness }
+  - { name: InMobi, slug: inmobi }
+  - { name: Chargebee, slug: chargebee }
+
+lever:
+  - { name: CRED, slug: cred }
+  - { name: Meesho, slug: meesho }
+  - { name: Upstox, slug: upstox }
+  - { name: Paytm, slug: paytm }
+  - { name: Zeta, slug: zeta }
+  - { name: Mindtickle, slug: mindtickle }
+  - { name: HighRadius, slug: highradius }
+  - { name: Acko, slug: acko }
+  - { name: smallcase, slug: smallcase }
+  - { name: Palantir, slug: palantir }
+
+ashby:
+  - { name: Razorpay, slug: razorpay }
+  - { name: Zepto, slug: zepto }
+  - { name: Deel, slug: deel }
+  - { name: Sarvam AI, slug: sarvam }
+  - { name: Atlan, slug: atlan }
+  - { name: Juspay, slug: juspay }
+  - { name: Plum, slug: plum }
+  - { name: Rippling, slug: rippling }
+  - { name: Supabase, slug: supabase }
+  - { name: Vercel, slug: vercel }
