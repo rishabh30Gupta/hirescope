@@ -15,7 +15,8 @@ RUN apt-get update && apt-get upgrade -y --no-install-recommends && rm -rf /var/
 COPY --from=builder /opt/venv /opt/venv
 WORKDIR /srv
 COPY app ./app
-COPY companies.yaml .
+COPY companies.yaml alembic.ini ./
+COPY migrations ./migrations
 USER 10001
 EXPOSE 8000
 # The same image runs the API (default) and the ingestion worker:

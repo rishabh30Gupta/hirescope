@@ -1,0 +1,24 @@
+{{- if .Values.ingress.enabled }}
+{{- $full := include "hirescope.fullname" . -}}
+# /api goes straight to the API; everything else to the website. Same origin, so no CORS in the browser.
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: {{ $full }}
+  labels:
+    {{- include "hirescope.labels" (dict "root" . "component" "web") | nindent 4 }}
+spec:
+  ingressClassName: {{ .Values.ingress.className }}
+  rules:
+    - host: {{ .Values.ingress.host | quote }}
+      http:
+        paths:
+          - path: /api
+            pathType: Prefix
+            backend:
+              service: { name: {{ $full }}-api, port: { name: http } }
+          - path: /
+            pathType: Prefix
+            backend:
+              service: { name: {{ $full }}-web, port: { name: http } }
+{{- end }}

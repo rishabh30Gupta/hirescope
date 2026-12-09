@@ -1,5 +1,5 @@
 # Lint and test both apps, build both images, scan them, check the compose stack starts,
-# and on main push the images to GHCR. Actions are pinned to commit SHAs (tag in the comment);
+# and on main push the images to GHCR and hand the new tag to ArgoCD (OpsPilot repo). Actions are pinned to commit SHAs (tag in the comment);
 # Dependabot keeps them current.
 name: CI
 
@@ -49,6 +49,18 @@ jobs:
       - run: npm run build
         env:
           NEXT_TELEMETRY_DISABLED: "1"
+
+  helm:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: azure/setup-helm@2f5e7bc67f1f9972ab16657bb795f36d8f04de0e # v5.1.0
+      - run: helm lint deploy/helm/hirescope
+      - name: Render with defaults and with an external database
+        run: |
+          helm template hirescope deploy/helm/hirescope > /dev/null
+          helm template hirescope deploy/helm/hirescope \
+            --set postgres.enabled=false,externalDatabase.host=db.example.com > /dev/null
 
   images:
     needs: [backend, frontend]
@@ -151,3 +163,42 @@ jobs:
       - name: Stop
         if: always()
         run: docker compose down -v
+
+  # GitOps hand-off: commit the new tag to the OpsPilot repo; ArgoCD there rolls it out.
+  # Needs a repo secret OPSPILOT_TOKEN: a fine-grained token with Contents read/write on
+  # rishabh30Gupta/opspilot only. Without it the job says so and succeeds.
+  bump-gitops:
+    needs: [images, helm, compose-smoke]
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    env:
+      TOKEN: ${{ secrets.OPSPILOT_TOKEN }}
+    steps:
+      - name: Check for the token
+        id: token
+        run: |
+          if [ -z "$TOKEN" ]; then
+            echo "::notice::OPSPILOT_TOKEN is not set; skipping the OpsPilot tag bump"
+            echo "present=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "present=true" >> "$GITHUB_OUTPUT"
+          fi
+      - if: steps.token.outputs.present == 'true'
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: rishabh30Gupta/opspilot
+          token: ${{ secrets.OPSPILOT_TOKEN }}
+          path: opspilot
+      - name: Commit the new tag
+        if: steps.token.outputs.present == 'true'
+        working-directory: opspilot
+        run: |
+          sed -i -E "s|^(  tag: ).*|\1\"sha-${GITHUB_SHA}\"|" gitops/values/hirescope.yaml
+          git diff --stat
+          git config user.name  "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add gitops/values/hirescope.yaml
+          git diff --cached --quiet && exit 0
+          git commit -m "deploy: hirescope sha-${GITHUB_SHA::7} [skip ci]"
+          for i in 1 2 3; do git pull --rebase -q && git push -q && exit 0; sleep 5; done
+          exit 1

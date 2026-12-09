@@ -7,13 +7,14 @@ This is also a DevOps portfolio project, so how it is built and shipped matters 
 ## Layout
 
 ```
-backend/    FastAPI API + ingest worker (same image)
-frontend/   Next.js 15 App Router website
+backend/          FastAPI API + ingest worker (same image), Alembic migrations
+frontend/         Next.js 15 App Router website
+deploy/helm/      Helm chart (api, web, ingest CronJob, Postgres StatefulSet, ingress, ServiceMonitor, PDBs)
 ```
 
 ### Backend (`backend/`)
 - Python 3.12+ (the owner runs 3.14). FastAPI, SQLAlchemy 2.0, pydantic-settings, PyJWT, cryptography, bcrypt, httpx, prometheus-client.
-- SQLite by default (`sqlite:///./hirescope.db`), Postgres via `DATABASE_URL` (psycopg 3). Tables are created with `create_all`; columns added later are listed in `db.ADDED_COLUMNS` and added on startup until Alembic replaces that.
+- SQLite by default (`sqlite:///./hirescope.db`), Postgres via `DATABASE_URL` (psycopg 3). Schema: Alembic (`backend/migrations/`, `alembic upgrade head`) wherever `AUTO_CREATE_TABLES=false` (cluster, docker-compose). Local SQLite and tests keep `create_all` plus `db.ADDED_COLUMNS`. Any model change needs a migration: `.venv/bin/alembic revision --autogenerate -m "..."` against a database at head, then review it. `migrations/env.py` takes a Postgres advisory lock so parallel pods migrate one at a time.
 - `app/config.py` settings from env or `backend/.env`: `APP_ENV` (`dev` default; the Docker image sets `prod`, and outside dev the API refuses to start unless `JWT_SECRET` is non-default and at least 32 chars; the ingest worker doesn't check it), `DATABASE_URL`, `JWT_SECRET`, `DATA_KEY` (Fernet key for the application kit; dev derives one from `JWT_SECRET`, outside dev the API refuses to start without a valid one), `ADZUNA_APP_ID`, `ADZUNA_APP_KEY`, `COMPANIES_FILE`, `JOB_TTL_DAYS` (21, drops jobs not seen in that long).
 - `app/routers/auth.py`: `/api/auth/register`, `/api/auth/login` (form), `/api/auth/me`.
 - `app/routers/profile.py`: `GET/PUT /api/profile`, `POST /api/profile/resume` (multipart, PDF/DOCX/TXT, 2 MB, parsed in memory, never stored), `GET/PUT /api/sources`, `GET /api/quick-links`.
@@ -26,7 +27,7 @@ frontend/   Next.js 15 App Router website
 - `app/ingest.py`: `python -m app.ingest` runs once, `--loop --interval 3600` keeps polling. Dedupe by fingerprint (company|title|city); the feed keeps the best-scoring copy.
 - `app/check_companies.py`: checks every slug in `companies.yaml` (not verified yet, run it).
 - `/healthz`, `/readyz`, `/metrics` (Prometheus, `hirescope_http_requests_total`).
-- Tests: `.venv/bin/pytest -q` (49 pass). Lint: `.venv/bin/ruff check .` (line length 120).
+- Tests: `.venv/bin/pytest -q` (50 pass). Lint: `.venv/bin/ruff check .` (line length 120).
 
 ### Frontend (`frontend/`)
 - Next.js 15.5, React 19, TypeScript, plain CSS in `src/app/globals.css`, icons from `lucide-react`, fonts from `geist`.
@@ -63,12 +64,16 @@ docker compose down -v                    # stop and drop the database volume
 
 ## CI (`.github/workflows/ci.yml`)
 
-On every PR and push to main: backend ruff + pytest (Python 3.12), frontend typecheck + build (Node 22), both images built and scanned with Trivy (SARIF to the Security tab; fixable HIGH/CRITICAL fail), and a compose smoke test (stack up, health checks, register a synthetic user through the web proxy). On main the images go to `ghcr.io/<owner>/hirescope-api|web` tagged `sha-<commit>` and `latest`. Actions are pinned to commit SHAs; `.github/dependabot.yml` updates pip, npm, actions and base images weekly. Not yet: bumping the image tag in a gitops repo (comes with the Helm chart).
+On every PR and push to main: backend ruff + pytest (Python 3.12), frontend typecheck + build (Node 22), both images built and scanned with Trivy (SARIF to the Security tab; fixable HIGH/CRITICAL fail), and a compose smoke test (stack up, health checks, register a synthetic user through the web proxy). On main the images go to `ghcr.io/<owner>/hirescope-api|web` tagged `sha-<commit>` and `latest`. Actions are pinned to commit SHAs; `.github/dependabot.yml` updates pip, npm, actions and base images weekly. Also `helm lint`/`helm template` on the chart. After a main build, `bump-gitops` commits `sha-<commit>` into `gitops/values/hirescope.yaml` in the OpsPilot repo (needs repo secret `OPSPILOT_TOKEN`: fine-grained, Contents read/write on `rishabh30Gupta/opspilot` only; skipped with a notice if missing).
+
+## Kubernetes (OpsPilot)
+
+Chart: `deploy/helm/hirescope`. Deployed by ArgoCD from the OpsPilot repo (`~/opspilot`, `gitops/apps/hirescope.yaml`, multi-source: this chart + `gitops/values/hirescope.yaml` + `gitops/hirescope/` for the SealedSecret). The API pod runs `alembic upgrade head` in an init container. Secrets come only from the `hirescope-secrets` Secret (JWT_SECRET, DATA_KEY, POSTGRES_PASSWORD, optional ADZUNA_*), created by `opspilot/scripts/seal-hirescope-secrets.sh` (Sealed Secrets controller app in `gitops/apps/sealed-secrets.yaml`). URL: http://hirescope.localhost:8081. GHCR packages are private by default: make them public or add an `imagePullSecrets` entry.
 
 ## Roadmap
 1. `docs/PLAN.md` and `docs/ARCHITECTURE.md`.
 2. Done: docker-compose, frontend Dockerfile, GitHub Actions CI. Left: bump the image tag in gitops values.
-3. Helm chart + ArgoCD app on OpsPilot (local k3d cluster in `~/opspilot`: Traefik on :8081, `*.localhost` hosts, kube-prometheus-stack, app-of-apps). Alembic migrations.
+3. Done in code: Helm chart, ArgoCD app, Sealed Secrets, Alembic. Left: first deploy on the k3d cluster (needs Docker access), Grafana dashboard and alert on failed ingests.
 4. Features: "Newest first" sort, daily Telegram/email digest, company watchlist, tailored resume bullets and referral message drafts, salary insights, application analytics.
 5. Browser extension (Chrome/Edge, Manifest V3) that fills Greenhouse, Lever and Ashby application forms from the kit; the user reviews and submits, it never submits by itself. Career pages can't be embedded (X-Frame-Options DENY) or filled across origins, so this is the way to autofill.
 6. Mobile apps with Expo on the same API.

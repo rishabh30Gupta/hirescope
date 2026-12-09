@@ -15,6 +15,9 @@ class Settings(BaseSettings):
     # "dev" allows the built-in JWT secret; anything else (the Docker image sets "prod") requires a real one.
     app_env: str = "dev"
     database_url: str = "sqlite:///./hirescope.db"
+    # True: create missing tables on startup (local SQLite, tests). False: Alembic owns the schema
+    # (`alembic upgrade head` runs before the API starts on the cluster and in docker-compose).
+    auto_create_tables: bool = True
     jwt_secret: str = DEFAULT_JWT_SECRET
     jwt_expiry_minutes: int = 60 * 24 * 7
     # Fernet key that encrypts the application kit (phone, pay, answers) at rest.

@@ -14,6 +14,7 @@ x-backend: &backend
       required: false
   environment: &backend-env
     DATABASE_URL: postgresql+psycopg://hirescope:hirescope@db:5432/hirescope
+    AUTO_CREATE_TABLES: "false"   # the migrate service runs Alembic, as on the cluster
   depends_on:
     db:
       condition: service_healthy
@@ -35,6 +36,11 @@ services:
       retries: 20
     restart: unless-stopped
 
+  migrate:
+    <<: *backend
+    command: ["alembic", "upgrade", "head"]
+    restart: "no"
+
   api:
     <<: *backend
     environment:
@@ -43,6 +49,11 @@ services:
       # to run it the way the cluster does.
       APP_ENV: ${APP_ENV:-dev}
       CORS_ORIGINS: http://localhost:3000
+    depends_on:
+      db:
+        condition: service_healthy
+      migrate:
+        condition: service_completed_successfully
     ports:
       - "127.0.0.1:${API_PORT:-8000}:8000"
     healthcheck:
@@ -62,7 +73,7 @@ services:
       db:
         condition: service_healthy
       api:
-        condition: service_healthy   # the API creates and migrates tables first
+        condition: service_healthy
 
   web:
     build:
