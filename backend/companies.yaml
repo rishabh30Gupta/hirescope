@@ -4,49 +4,42 @@
 #
 # Boards change over time. Run `python -m app.check_companies` to see which slugs
 # respond and how many jobs each has, then remove dead ones or add new ones.
+#
+# Removed in December 2026 because no board for them was found on Greenhouse, Lever or Ashby
+# (their careers pages load jobs with JavaScript or use another system):
+#   Postman, PhonePe, Confluent, Chargebee, Upstox, Acko, smallcase, Zepto, Juspay, Plum, Rippling, Deel
+#   BrowserStack (Workday)
+# Add one back if you find its board: the slug is in the job links on its careers page.
 
 greenhouse:
-  - { name: Postman, slug: postman }
-  - { name: PhonePe, slug: phonepe }
   - { name: Groww, slug: groww }
-  - { name: BrowserStack, slug: browserstack }
   - { name: Druva, slug: druva }
   - { name: Databricks, slug: databricks }
   - { name: Cloudflare, slug: cloudflare }
   - { name: Elastic, slug: elastic }
   - { name: GitLab, slug: gitlab }
   - { name: MongoDB, slug: mongodb }
-  - { name: Confluent, slug: confluent }
   - { name: Twilio, slug: twilio }
   - { name: Okta, slug: okta }
   - { name: Rubrik, slug: rubrik }
   - { name: Datadog, slug: datadog }
   - { name: New Relic, slug: newrelic }
   - { name: PagerDuty, slug: pagerduty }
-  - { name: Harness, slug: harness }
+  - { name: Harness, slug: harnessinc }
   - { name: InMobi, slug: inmobi }
-  - { name: Chargebee, slug: chargebee }
+  - { name: Razorpay, slug: razorpaysoftwareprivatelimited }
+  - { name: HighRadius, slug: highradius }
+  - { name: Vercel, slug: vercel }
 
 lever:
   - { name: CRED, slug: cred }
   - { name: Meesho, slug: meesho }
-  - { name: Upstox, slug: upstox }
   - { name: Paytm, slug: paytm }
   - { name: Zeta, slug: zeta }
   - { name: Mindtickle, slug: mindtickle }
-  - { name: HighRadius, slug: highradius }
-  - { name: Acko, slug: acko }
-  - { name: smallcase, slug: smallcase }
   - { name: Palantir, slug: palantir }
 
 ashby:
-  - { name: Razorpay, slug: razorpay }
-  - { name: Zepto, slug: zepto }
-  - { name: Deel, slug: deel }
   - { name: Sarvam AI, slug: sarvam }
   - { name: Atlan, slug: atlan }
-  - { name: Juspay, slug: juspay }
-  - { name: Plum, slug: plum }
-  - { name: Rippling, slug: rippling }
   - { name: Supabase, slug: supabase }
-  - { name: Vercel, slug: vercel }
