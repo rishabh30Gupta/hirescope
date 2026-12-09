@@ -25,7 +25,7 @@ deploy/helm/      Helm chart (api, web, ingest CronJob, Postgres StatefulSet, in
 - `app/resume.py`: rule-based resume parser (skills dictionary, titles, Indian cities, years from "N years" or merged date ranges). No LLM, no network.
 - `app/sources/`: Adzuna (needs free keys, country `in`, last 7 days) and public Greenhouse/Lever/Ashby board APIs listed in `companies.yaml`. Link-only "quick search" URLs for LinkedIn, Naukri, Indeed, Instahyre, Wellfound: those sites have no public job API and scraping them breaks their terms, so never scrape them.
 - `app/ingest.py`: `python -m app.ingest` runs once, `--loop --interval 3600` keeps polling. Dedupe by fingerprint (company|title|city); the feed keeps the best-scoring copy.
-- `app/check_companies.py`: checks every slug in `companies.yaml` (not verified yet, run it).
+- `app/check_companies.py`: checks every slug in `companies.yaml`. All 27 boards answered in December 2026; dead ones are listed at the top of the file.
 - `/healthz`, `/readyz`, `/metrics` (Prometheus): `hirescope_http_requests_total`, `hirescope_http_request_duration_seconds`, and ingest gauges from `app/metrics.py` (`IngestCollector` reads the latest `ingest_runs` row per source at scrape time, because the ingest CronJob exits and can't be scraped): `hirescope_ingest_last_run_success`, `hirescope_ingest_last_success_timestamp_seconds`, `hirescope_ingest_last_run_fetched`, `hirescope_jobs`. Every API replica reports the same values; aggregate with `max`.
 - Tests: `.venv/bin/pytest -q` (52 pass). Lint: `.venv/bin/ruff check .` (line length 120).
 
