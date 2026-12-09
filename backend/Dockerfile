@@ -1,5 +1,5 @@
 # syntax=docker/dockerfile:1
-FROM python:3.12-slim AS builder
+FROM python:3.13-slim AS builder
 ENV PIP_DISABLE_PIP_VERSION_CHECK=1
 RUN python -m venv /opt/venv
 ENV PATH="/opt/venv/bin:$PATH"
@@ -7,7 +7,7 @@ COPY requirements.txt .
 # Cache mount: rebuilds reuse downloaded wheels instead of fetching them again.
 RUN --mount=type=cache,target=/root/.cache/pip pip install -r requirements.txt
 
-FROM python:3.12-slim
+FROM python:3.13-slim
 ENV PATH="/opt/venv/bin:$PATH" PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1 APP_ENV=prod
 # Pick up Debian security fixes released after the base image was built.
 RUN apt-get update && apt-get upgrade -y --no-install-recommends && rm -rf /var/lib/apt/lists/* \
