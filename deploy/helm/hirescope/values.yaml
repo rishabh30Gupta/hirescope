@@ -66,6 +66,20 @@ serviceMonitor:
   interval: 30s
   labels: {}
 
+# Alert rules (PrometheusRule). The Prometheus in OpsPilot loads rules from every namespace.
+prometheusRule:
+  enabled: true
+  labels: {}
+  ingestStaleAfterHours: 3        # no successful run for a source in this long → alert (ingest runs hourly)
+  errorRatio: 0.05                # share of API responses that are 5xx
+  latencyP95Seconds: 1
+
+# Grafana dashboard as a ConfigMap; the Grafana sidecar imports ConfigMaps carrying this label.
+grafanaDashboard:
+  enabled: true
+  labels:
+    grafana_dashboard: "1"
+
 podDisruptionBudget:
   enabled: true                   # keeps one api and one web pod up during node drains
 

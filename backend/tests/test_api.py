@@ -1,5 +1,7 @@
 from datetime import UTC, datetime
 
+from sqlalchemy import select
+
 from app.db import SessionLocal
 from app.ingest import upsert
 from app.sources.base import NormalizedJob
@@ -150,3 +152,18 @@ def test_platform_and_level_filters(client):
 
     assert get(sources="linkedin").status_code == 422
     assert get(levels="guru").status_code == 422
+
+
+def test_upsert_trims_long_values_on_update_too():
+    # Postgres rejects strings longer than the column; a re-fetched posting listing many cities used to fail
+    # the whole batch on update.
+    from app.models import Job
+
+    many_cities = "; ".join(f"City {i}, Example State, USA" for i in range(40))
+    with SessionLocal() as db:
+        for location in ("Pune", many_cities):
+            job = NormalizedJob("greenhouse", "long:1", "DevOps Engineer", "Acme", "https://acme.test/9", location)
+            upsert(db, [job])
+        job = db.scalar(select(Job).where(Job.external_id == "long:1"))
+        assert len(many_cities) > 300
+        assert len(job.location) == 300

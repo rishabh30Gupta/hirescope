@@ -9,7 +9,7 @@ This is also a DevOps portfolio project, so how it is built and shipped matters 
 ```
 backend/          FastAPI API + ingest worker (same image), Alembic migrations
 frontend/         Next.js 15 App Router website
-deploy/helm/      Helm chart (api, web, ingest CronJob, Postgres StatefulSet, ingress, ServiceMonitor, PDBs)
+deploy/helm/      Helm chart (api, web, ingest CronJob, Postgres StatefulSet, ingress, ServiceMonitor, PrometheusRule, Grafana dashboard, PDBs)
 ```
 
 ### Backend (`backend/`)
@@ -26,8 +26,8 @@ deploy/helm/      Helm chart (api, web, ingest CronJob, Postgres StatefulSet, in
 - `app/sources/`: Adzuna (needs free keys, country `in`, last 7 days) and public Greenhouse/Lever/Ashby board APIs listed in `companies.yaml`. Link-only "quick search" URLs for LinkedIn, Naukri, Indeed, Instahyre, Wellfound: those sites have no public job API and scraping them breaks their terms, so never scrape them.
 - `app/ingest.py`: `python -m app.ingest` runs once, `--loop --interval 3600` keeps polling. Dedupe by fingerprint (company|title|city); the feed keeps the best-scoring copy.
 - `app/check_companies.py`: checks every slug in `companies.yaml` (not verified yet, run it).
-- `/healthz`, `/readyz`, `/metrics` (Prometheus, `hirescope_http_requests_total`).
-- Tests: `.venv/bin/pytest -q` (50 pass). Lint: `.venv/bin/ruff check .` (line length 120).
+- `/healthz`, `/readyz`, `/metrics` (Prometheus): `hirescope_http_requests_total`, `hirescope_http_request_duration_seconds`, and ingest gauges from `app/metrics.py` (`IngestCollector` reads the latest `ingest_runs` row per source at scrape time, because the ingest CronJob exits and can't be scraped): `hirescope_ingest_last_run_success`, `hirescope_ingest_last_success_timestamp_seconds`, `hirescope_ingest_last_run_fetched`, `hirescope_jobs`. Every API replica reports the same values; aggregate with `max`.
+- Tests: `.venv/bin/pytest -q` (52 pass). Lint: `.venv/bin/ruff check .` (line length 120).
 
 ### Frontend (`frontend/`)
 - Next.js 15.5, React 19, TypeScript, plain CSS in `src/app/globals.css`, icons from `lucide-react`, fonts from `geist`.
@@ -68,12 +68,12 @@ On every PR and push to main: backend ruff + pytest (Python 3.12), frontend type
 
 ## Kubernetes (OpsPilot)
 
-Chart: `deploy/helm/hirescope`. Deployed by ArgoCD from the OpsPilot repo (`~/opspilot`, `gitops/apps/hirescope.yaml`, multi-source: this chart + `gitops/values/hirescope.yaml` + `gitops/hirescope/` for the SealedSecret). The API pod runs `alembic upgrade head` in an init container. Secrets come only from the `hirescope-secrets` Secret (JWT_SECRET, DATA_KEY, POSTGRES_PASSWORD, optional ADZUNA_*), created by `opspilot/scripts/seal-hirescope-secrets.sh` (Sealed Secrets controller app in `gitops/apps/sealed-secrets.yaml`). URL: http://hirescope.localhost:8081. GHCR packages are private by default: make them public or add an `imagePullSecrets` entry.
+Chart: `deploy/helm/hirescope`. Deployed by ArgoCD from the OpsPilot repo (`~/opspilot`, `gitops/apps/hirescope.yaml`, multi-source: this chart + `gitops/values/hirescope.yaml` + `gitops/hirescope/` for the SealedSecret). The API pod runs `alembic upgrade head` in an init container. Secrets come only from the `hirescope-secrets` Secret (JWT_SECRET, DATA_KEY, POSTGRES_PASSWORD, optional ADZUNA_*), created by `opspilot/scripts/seal-hirescope-secrets.sh` (Sealed Secrets controller app in `gitops/apps/sealed-secrets.yaml`). URL: http://hirescope.localhost:8081. Monitoring: the chart ships a PrometheusRule (ingest source failing, ingest stale > 3h, CronJob not succeeding, API down, 5xx > 5%, p95 > 1s) and a Grafana dashboard "Hirescope" (ConfigMap with `grafana_dashboard: "1"`, JSON in `files/grafana-dashboard.json`). Alertmanager has no receiver yet, so alerts show in Prometheus/Alertmanager only. String columns have lengths that SQLite ignores and Postgres enforces: trim to the column size in `ingest.upsert`. GHCR packages are private by default: make them public or add an `imagePullSecrets` entry.
 
 ## Roadmap
 1. `docs/PLAN.md` and `docs/ARCHITECTURE.md`.
 2. Done: docker-compose, frontend Dockerfile, GitHub Actions CI. Left: bump the image tag in gitops values.
-3. Done in code: Helm chart, ArgoCD app, Sealed Secrets, Alembic. Left: first deploy on the k3d cluster (needs Docker access), Grafana dashboard and alert on failed ingests.
+3. Done in code: Helm chart, ArgoCD app, Sealed Secrets, Alembic. Deployed on the k3d cluster, Grafana dashboard and alerts done. Left: an Alertmanager receiver (Telegram or email).
 4. Features: "Newest first" sort, daily Telegram/email digest, company watchlist, tailored resume bullets and referral message drafts, salary insights, application analytics.
 5. Browser extension (Chrome/Edge, Manifest V3) that fills Greenhouse, Lever and Ashby application forms from the kit; the user reviews and submits, it never submits by itself. Career pages can't be embedded (X-Frame-Options DENY) or filled across origins, so this is the way to autofill.
 6. Mobile apps with Expo on the same API.
