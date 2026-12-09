@@ -1,0 +1,86 @@
+# Full stack on one machine: Postgres, API, ingest worker, website.
+#   docker compose up --build -d --wait     then open http://localhost:3000
+#   Ports clash with local dev servers? WEB_PORT=3100 API_PORT=8100 docker compose up ...
+#   docker compose run --rm worker python -m app.ingest     (one ingest run on demand)
+# Secrets and Adzuna keys go in a git-ignored .env next to this file (see .env.example).
+
+name: hirescope
+
+x-backend: &backend
+  build: ./backend
+  image: hirescope-api:local
+  env_file:
+    - path: .env
+      required: false
+  environment: &backend-env
+    DATABASE_URL: postgresql+psycopg://hirescope:hirescope@db:5432/hirescope
+  depends_on:
+    db:
+      condition: service_healthy
+  restart: unless-stopped
+
+services:
+  db:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_USER: hirescope
+      POSTGRES_PASSWORD: hirescope   # local only; the cluster uses a Sealed Secret
+      POSTGRES_DB: hirescope
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U hirescope -d hirescope"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+    restart: unless-stopped
+
+  api:
+    <<: *backend
+    environment:
+      <<: *backend-env
+      # dev keeps the built-in JWT secret and data key working. Set APP_ENV=prod (and the secrets) in .env
+      # to run it the way the cluster does.
+      APP_ENV: ${APP_ENV:-dev}
+      CORS_ORIGINS: http://localhost:3000
+    ports:
+      - "127.0.0.1:${API_PORT:-8000}:8000"
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/readyz', timeout=3)"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 10s
+
+  worker:
+    <<: *backend
+    command: ["python", "-m", "app.ingest", "--loop", "--interval", "3600"]
+    environment:
+      <<: *backend-env
+      APP_ENV: ${APP_ENV:-dev}
+    depends_on:
+      db:
+        condition: service_healthy
+      api:
+        condition: service_healthy   # the API creates and migrates tables first
+
+  web:
+    build:
+      context: ./frontend
+      args:
+        API_INTERNAL_URL: http://api:8000
+    image: hirescope-web:local
+    ports:
+      - "127.0.0.1:${WEB_PORT:-3000}:3000"
+    depends_on:
+      api:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:3000/login"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+    restart: unless-stopped
+
+volumes:
+  pgdata:

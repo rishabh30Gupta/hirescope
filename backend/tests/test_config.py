@@ -23,3 +23,10 @@ def test_prod_requires_data_key():
         Settings(app_env="prod", jwt_secret="x" * 32, data_key="").check_data_key()
     Settings(app_env="dev").check_data_key()
     Settings(app_env="prod", data_key=Fernet.generate_key().decode()).check_data_key()
+
+
+def test_blank_secret_falls_back_to_default_and_prod_rejects_it():
+    s = Settings(app_env="prod", jwt_secret="  ")
+    assert s.jwt_secret == DEFAULT_JWT_SECRET
+    with pytest.raises(RuntimeError, match="JWT_SECRET"):
+        s.check_jwt_secret()

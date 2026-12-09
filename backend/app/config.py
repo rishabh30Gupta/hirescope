@@ -2,6 +2,7 @@
 
 from functools import lru_cache
 
+from pydantic import field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 DEFAULT_JWT_SECRET = "change-me-in-production"
@@ -32,6 +33,12 @@ class Settings(BaseSettings):
 
     # How many days a job stays in the feed after it was last seen
     job_ttl_days: int = 21
+
+    @field_validator("jwt_secret")
+    @classmethod
+    def _blank_is_default(cls, v: str) -> str:
+        # "JWT_SECRET=" copied from .env.example must not mean "sign tokens with an empty key".
+        return v.strip() or DEFAULT_JWT_SECRET
 
     def check_jwt_secret(self) -> None:
         """Refuse to start the API outside dev with the default or a short JWT secret."""

@@ -26,7 +26,7 @@ frontend/   Next.js 15 App Router website
 - `app/ingest.py`: `python -m app.ingest` runs once, `--loop --interval 3600` keeps polling. Dedupe by fingerprint (company|title|city); the feed keeps the best-scoring copy.
 - `app/check_companies.py`: checks every slug in `companies.yaml` (not verified yet, run it).
 - `/healthz`, `/readyz`, `/metrics` (Prometheus, `hirescope_http_requests_total`).
-- Tests: `.venv/bin/pytest -q` (43 pass). Lint: `.venv/bin/ruff check .` (line length 120).
+- Tests: `.venv/bin/pytest -q` (49 pass). Lint: `.venv/bin/ruff check .` (line length 120).
 
 ### Frontend (`frontend/`)
 - Next.js 15.5, React 19, TypeScript, plain CSS in `src/app/globals.css`, icons from `lucide-react`, fonts from `geist`.
@@ -50,9 +50,24 @@ cd frontend && npm install && API_INTERNAL_URL=http://127.0.0.1:8000 npm run dev
 cd backend && .venv/bin/python -m app.ingest      # load jobs
 ```
 
+## Run with Docker
+
+```bash
+cp .env.example .env                      # optional; fill secrets for APP_ENV=prod
+docker compose up --build -d --wait       # db (postgres:17), api, worker (hourly ingest), web
+WEB_PORT=3100 API_PORT=8100 docker compose up --build -d --wait   # if the dev servers hold 3000/8000
+docker compose down -v                    # stop and drop the database volume
+```
+
+`frontend/Dockerfile` builds the Next.js standalone output (node:22-alpine, non-root); `API_INTERNAL_URL` is a build arg because the rewrite is fixed at build time. A blank `JWT_SECRET=` falls back to the default, which `APP_ENV=prod` rejects.
+
+## CI (`.github/workflows/ci.yml`)
+
+On every PR and push to main: backend ruff + pytest (Python 3.12), frontend typecheck + build (Node 22), both images built and scanned with Trivy (SARIF to the Security tab; fixable HIGH/CRITICAL fail), and a compose smoke test (stack up, health checks, register a synthetic user through the web proxy). On main the images go to `ghcr.io/<owner>/hirescope-api|web` tagged `sha-<commit>` and `latest`. Actions are pinned to commit SHAs; `.github/dependabot.yml` updates pip, npm, actions and base images weekly. Not yet: bumping the image tag in a gitops repo (comes with the Helm chart).
+
 ## Roadmap
 1. `docs/PLAN.md` and `docs/ARCHITECTURE.md`.
-2. docker-compose (postgres, api, worker, web), frontend Dockerfile, GitHub Actions CI (lint, test, build, Trivy scan, push to GHCR, bump the image tag in gitops values).
+2. Done: docker-compose, frontend Dockerfile, GitHub Actions CI. Left: bump the image tag in gitops values.
 3. Helm chart + ArgoCD app on OpsPilot (local k3d cluster in `~/opspilot`: Traefik on :8081, `*.localhost` hosts, kube-prometheus-stack, app-of-apps). Alembic migrations.
 4. Features: "Newest first" sort, daily Telegram/email digest, company watchlist, tailored resume bullets and referral message drafts, salary insights, application analytics.
 5. Browser extension (Chrome/Edge, Manifest V3) that fills Greenhouse, Lever and Ashby application forms from the kit; the user reviews and submits, it never submits by itself. Career pages can't be embedded (X-Frame-Options DENY) or filled across origins, so this is the way to autofill.
