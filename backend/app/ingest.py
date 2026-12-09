@@ -75,7 +75,9 @@ def upsert(db: Session, jobs: list[NormalizedJob]) -> int:
         existing = db.scalar(select(Job).where(Job.source == nj.source, Job.external_id == nj.external_id))
         if existing:
             existing.last_seen_at = now
-            existing.title, existing.location, existing.description = nj.title, nj.location, nj.description
+            # Same limits as the insert below: Postgres rejects strings longer than the column (SQLite doesn't).
+            existing.title, existing.location = nj.title[:300], nj.location[:300]
+            existing.description = nj.description[:20000]
             existing.skills, existing.years_min, existing.years_max, existing.level = (
                 e.skills, e.years_min, e.years_max, e.level)
             continue

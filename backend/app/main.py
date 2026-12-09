@@ -5,17 +5,19 @@ from contextlib import asynccontextmanager
 
 from fastapi import FastAPI, Request, Response
 from fastapi.middleware.cors import CORSMiddleware
-from prometheus_client import CONTENT_TYPE_LATEST, Counter, Histogram, generate_latest
+from prometheus_client import CONTENT_TYPE_LATEST, REGISTRY, Counter, Histogram, generate_latest
 from sqlalchemy import text
 
 from .config import get_settings
 from .db import engine, init_db
+from .metrics import IngestCollector
 from .routers import auth, jobs, kit, profile
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s %(message)s")
 
 REQUESTS = Counter("hirescope_http_requests_total", "HTTP requests", ["method", "route", "code"])
 LATENCY = Histogram("hirescope_http_request_duration_seconds", "HTTP latency", ["route"])
+REGISTRY.register(IngestCollector())
 
 
 @asynccontextmanager
