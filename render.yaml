@@ -10,9 +10,9 @@ services:
     rootDir: backend
     dockerfilePath: ./Dockerfile
     dockerContext: .
-    # Free instances have no pre-deploy step, so migrate on start. The Alembic advisory lock keeps
-    # overlapping starts safe.
-    dockerCommand: sh -c "alembic upgrade head && exec uvicorn app.main:app --host 0.0.0.0 --port 8000 --proxy-headers"
+    # Free instances have no pre-deploy step, so migrate on start (app/serve.py: alembic, then uvicorn).
+    # No shell: Render hands a quoted sh -c "..." string to the shell as a single word.
+    dockerCommand: python -m app.serve
     healthCheckPath: /readyz
     autoDeployTrigger: checksPass  # deploy main only after CI passes
     envVars:
