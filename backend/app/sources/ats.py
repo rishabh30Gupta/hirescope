@@ -93,10 +93,22 @@ class LeverSource(_BoardSource):
                 company=company.get("name", company["slug"]), url=j.get("hostedUrl", ""),
                 location=location,
                 remote=(j.get("workplaceType") == "remote") or looks_remote(location),
-                description=j.get("descriptionPlain", "") or strip_html(j.get("description", "")),
+                description=_lever_text(j),
                 posted_at=posted,
             ))
         return out
+
+
+def _lever_text(posting: dict) -> str:
+    """The whole posting. Lever keeps requirements ("What we require", "3+ years of ...") in `lists` and the
+    closing section in `additional`, outside `descriptionPlain`; enrichment needs all of it."""
+    parts = [posting.get("descriptionPlain", "") or strip_html(posting.get("description", ""))]
+    for section in posting.get("lists") or []:
+        body = strip_html(section.get("content", ""))
+        if body:
+            parts.append(f"{section.get('text', '').strip()}: {body}".strip(": "))
+    parts.append(posting.get("additionalPlain", "") or strip_html(posting.get("additional", "")))
+    return "\n\n".join(p.strip() for p in parts if p and p.strip())
 
 
 class AshbySource(_BoardSource):

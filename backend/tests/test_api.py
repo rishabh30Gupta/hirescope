@@ -153,6 +153,12 @@ def test_platform_and_level_filters(client):
     assert get(sources="linkedin").status_code == 422
     assert get(levels="guru").status_code == 422
 
+    # Years asked: Sen wants 6+, Jun 0-2, Unk doesn't say.
+    assert companies(max_years=3) == {"Jun", "Unk"}
+    assert companies(max_years=3, include_unstated=False) == {"Jun"}
+    assert companies(max_years=6) == {"Sen", "Jun", "Unk"}
+    assert get(max_years=-1).status_code == 422
+
 
 def test_upsert_trims_long_values_on_update_too():
     # Postgres rejects strings longer than the column; a re-fetched posting listing many cities used to fail

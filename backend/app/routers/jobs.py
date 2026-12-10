@@ -45,6 +45,9 @@ def feed(
     posted_within_hours: int = Query(168, ge=1, le=168),  # 1 hour to 7 days
     sources: str = Query("", description="Comma-separated platforms to keep, e.g. greenhouse,lever. Empty = all"),
     levels: str = Query("", description="Comma-separated levels: entry, mid, senior, lead, unknown. Empty = all"),
+    max_years: float | None = Query(None, ge=0, le=50,
+                                    description="Keep jobs whose stated minimum years is at most this"),
+    include_unstated: bool = Query(True, description="With max_years: keep jobs that don't state years"),
     limit: int = Query(30, ge=1, le=100),
     offset: int = Query(0, ge=0),
     user: User = Depends(current_user),
@@ -88,6 +91,9 @@ def feed(
         if platforms and job.source not in platforms:
             continue
         if wanted_levels and (job.level or "unknown") not in wanted_levels:
+            continue
+        if max_years is not None and (job.years_min > max_years if job.years_min is not None
+                                      else not include_unstated):
             continue
         if needle and needle not in f"{job.title} {job.company} {job.location}".lower():
             continue
