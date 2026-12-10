@@ -178,6 +178,13 @@ button { font: inherit; color: inherit; }
 .factor-bar i { display: block; height: 100%; background: var(--ink); border-radius: 2px; }
 .factor-bar.full i { background: var(--accent); }
 
+/* First-load placeholder. The pulse is the one motion outside hover/press: a frozen grey block reads as broken. */
+.loading-note { padding: 12px 24px; border-bottom: 1px solid var(--line); font-size: 13px; color: var(--ink-2); }
+.skeleton-row { display: grid; grid-template-columns: 56px 1fr; gap: 16px; padding: 20px 24px; }
+.skeleton-row + .skeleton-row { border-top: 1px solid var(--line); }
+.skel { height: 10px; border-radius: 4px; background: var(--raised); animation: skel-pulse 1.6s var(--ease) infinite; }
+@keyframes skel-pulse { 50% { opacity: 0.45; } }
+@media (prefers-reduced-motion: reduce) { .skel { animation: none; } }
 .empty { padding: 48px 24px; text-align: center; display: grid; gap: 8px; justify-items: center; }
 .empty .icon { width: 20px; height: 20px; color: var(--ink-3); }
 .pager { display: flex; align-items: center; justify-content: center; gap: 12px; margin-top: 16px; }

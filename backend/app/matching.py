@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import re
 from dataclasses import dataclass
+from functools import lru_cache
 
 from .enrich import LEVEL_YEARS, extract_skills
 
@@ -43,8 +44,26 @@ class MatchResult:
     breakdown: dict[str, int]  # points per factor, for the "why" view
 
 
+@lru_cache(maxsize=4096)
+def _term_re(term: str) -> re.Pattern[str]:
+    return re.compile(rf"(?<![a-z0-9]){re.escape(term)}(?![a-z0-9])")
+
+
 def _contains(text: str, term: str) -> bool:
-    return re.search(rf"(?<![a-z0-9]){re.escape(term)}(?![a-z0-9])", text) is not None
+    # The substring test is exact (the regex can only match where the term occurs) and far cheaper,
+    # which matters because the feed scores every candidate job on each request.
+    return term in text and _term_re(term).search(text) is not None
+
+
+@lru_cache(maxsize=4096)
+def _canonical(skill: str) -> frozenset[str]:
+    """A user skill as the dictionary names it ("k8s" -> {"kubernetes", "k8s"})."""
+    return frozenset({c.lower() for c in extract_skills(skill)} | {skill.lower()})
+
+
+@lru_cache(maxsize=4096)
+def _in_dictionary(skill: str) -> bool:
+    return bool(extract_skills(skill))
 
 
 def _skill_present(text: str, skill: str) -> bool:
@@ -87,14 +106,15 @@ def score(job_title: str, job_text: str, job_location: str, job_remote: bool,
     reasons: list[str] = []
 
     # User skills mapped onto the dictionary names the posting's skills use ("k8s" -> "Kubernetes").
-    canon = {u: {c.lower() for c in extract_skills(u)} | {u.lower()} for u in skills}
+    canon = {u: _canonical(u) for u in skills}
     asked = list(job_skills or [])
-    matched = [u for u in skills if _skill_present(text, u) or canon[u] & {j.lower() for j in asked}]
+    asked_lower = {j.lower() for j in asked}
+    matched = [u for u in skills if canon[u] & asked_lower or _skill_present(text, u)]
     if asked:
         have = {c for u in matched for c in canon[u]}
         missing = [j for j in asked if j.lower() not in have]
         # User skills outside the dictionary that the posting mentions ("monitoring") count too.
-        extra = [u for u in matched if not extract_skills(u)]
+        extra = [u for u in matched if not _in_dictionary(u)]
         need, got = len(asked) + len(extra), len(asked) - len(missing) + len(extra)
         # Half: how much of what the job asks for you cover. Half: how much of your profile the job uses.
         # Either alone misleads: a posting that names two skills you have isn't a perfect fit on its own.

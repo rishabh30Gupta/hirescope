@@ -41,7 +41,7 @@ deploy/helm/      Helm chart (api, web, ingest CronJob, Postgres StatefulSet, in
 - Geist for text, Geist Mono for numbers. Weights 400/500, sentence case, no trailing periods on labels or buttons, no exclamation marks, no emoji.
 - 4px spacing grid; radius 8 for controls, 12 for cards.
 - Signature: a score is a mono number over a thin 0-100 ruler (`Reading` in `components/Brand.tsx`). The best match (score >= 70) opens into a per-factor breakdown.
-- Motion only on hover/press, one curve `cubic-bezier(0.22, 1, 0.36, 1)`.
+- Motion only on hover/press, one curve `cubic-bezier(0.22, 1, 0.36, 1)`. One exception: the dashboard's first-load skeleton pulses (off under `prefers-reduced-motion`), because a frozen grey block reads as broken.
 
 ## Run locally
 
