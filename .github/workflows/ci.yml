@@ -62,9 +62,11 @@ jobs:
           helm template hirescope deploy/helm/hirescope \
             --set postgres.enabled=false,externalDatabase.host=db.example.com > /dev/null
 
+  # Each image is built natively on x86 and on ARM (the Oracle Cloud VM is ARM), scanned on both,
+  # and on main pushed by digest. The manifest job then joins the two digests under one tag.
   images:
     needs: [backend, frontend]
-    runs-on: ubuntu-latest
+    runs-on: ${{ matrix.runner }}
     permissions:
       contents: read
       packages: write          # push to GHCR (main only)
@@ -72,33 +74,31 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
+        name: [api, web]
+        arch: [amd64, arm64]
         include:
-          - name: api
-            context: backend
-          - name: web
-            context: frontend
+          - { name: api, context: backend }
+          - { name: web, context: frontend }
+          - { arch: amd64, runner: ubuntu-24.04 }
+          - { arch: arm64, runner: ubuntu-24.04-arm }
     env:
       PUSH: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' }}
+      IMAGE: ghcr.io/${{ github.repository_owner }}/hirescope-${{ matrix.name }}
     steps:
+      - name: Lowercase the image name (GHCR rejects capitals)
+        run: echo "IMAGE=${IMAGE,,}" >> "$GITHUB_ENV"
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
-
-      - id: meta
-        uses: docker/metadata-action@dc802804100637a589fabce1cb79ff13a1411302 # v6.2.0
-        with:
-          images: ghcr.io/${{ github.repository_owner }}/hirescope-${{ matrix.name }}
-          tags: |
-            type=sha,format=long
-            type=raw,value=latest,enable={{is_default_branch}}
 
       - name: Build for scanning
         uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         with:
           context: ${{ matrix.context }}
+          platforms: linux/${{ matrix.arch }}
           load: true
           tags: hirescope-${{ matrix.name }}:scan
-          cache-from: type=gha,scope=${{ matrix.name }}
-          cache-to: type=gha,scope=${{ matrix.name }},mode=max
+          cache-from: type=gha,scope=${{ matrix.name }}-${{ matrix.arch }}
+          cache-to: type=gha,scope=${{ matrix.name }}-${{ matrix.arch }},mode=max
 
       - name: Trivy report (Security tab)
         uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
@@ -106,14 +106,14 @@ jobs:
           image-ref: hirescope-${{ matrix.name }}:scan
           scanners: vuln
           format: sarif
-          output: trivy-${{ matrix.name }}.sarif
+          output: trivy-${{ matrix.name }}-${{ matrix.arch }}.sarif
           exit-code: "0"
       - uses: github/codeql-action/upload-sarif@915412ff23e8b7659517e607487dbeae018f2934 # v4
         if: always()
         continue-on-error: true   # needs code scanning enabled (free on public repos)
         with:
-          sarif_file: trivy-${{ matrix.name }}.sarif
-          category: trivy-${{ matrix.name }}
+          sarif_file: trivy-${{ matrix.name }}-${{ matrix.arch }}.sarif
+          category: trivy-${{ matrix.name }}-${{ matrix.arch }}
 
       - name: Trivy gate (fixable HIGH and CRITICAL fail the build)
         uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
@@ -132,15 +132,75 @@ jobs:
           registry: ghcr.io
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
-      - name: Push to GHCR
+      - name: Push by digest
+        id: push
         if: env.PUSH == 'true'
         uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         with:
           context: ${{ matrix.context }}
-          push: true
-          tags: ${{ steps.meta.outputs.tags }}
-          labels: ${{ steps.meta.outputs.labels }}
-          cache-from: type=gha,scope=${{ matrix.name }}
+          platforms: linux/${{ matrix.arch }}
+          outputs: type=image,name=${{ env.IMAGE }},push-by-digest=true,name-canonical=true,push=true
+          cache-from: type=gha,scope=${{ matrix.name }}-${{ matrix.arch }}
+      - name: Keep the digest for the manifest job
+        if: env.PUSH == 'true'
+        run: |
+          mkdir -p digests
+          touch "digests/${DIGEST#sha256:}"
+        env:
+          DIGEST: ${{ steps.push.outputs.digest }}
+      - if: env.PUSH == 'true'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: digests-${{ matrix.name }}-${{ matrix.arch }}
+          path: digests/*
+          retention-days: 1
+          if-no-files-found: error
+
+  # One tag (sha-<commit>, latest) that resolves to the right image on x86 and on ARM.
+  manifest:
+    needs: [images]
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      packages: write
+    strategy:
+      matrix:
+        name: [api, web]
+    env:
+      IMAGE: ghcr.io/${{ github.repository_owner }}/hirescope-${{ matrix.name }}
+    steps:
+      - name: Lowercase the image name (GHCR rejects capitals)
+        run: echo "IMAGE=${IMAGE,,}" >> "$GITHUB_ENV"
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: digests-${{ matrix.name }}-*
+          merge-multiple: true
+          path: digests
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+      - id: meta
+        uses: docker/metadata-action@dc802804100637a589fabce1cb79ff13a1411302 # v6.2.0
+        with:
+          images: ${{ env.IMAGE }}
+          tags: |
+            type=sha,format=long
+            type=raw,value=latest,enable={{is_default_branch}}
+      - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: Create the multi-arch tags
+        working-directory: digests
+        run: |
+          test "$(ls | wc -l)" -eq 2   # one digest per architecture
+          docker buildx imagetools create \
+            $(jq -cr '.tags | map("-t " + .) | join(" ")' <<< "$DOCKER_METADATA_OUTPUT_JSON") \
+            $(printf "$IMAGE@sha256:%s " *)
+      - name: Check both architectures are in the tag
+        run: |
+          docker buildx imagetools inspect "$IMAGE:sha-$GITHUB_SHA" --format '{{json .Manifest}}' \
+            | jq -e '[.manifests[].platform.architecture] | index("amd64") and index("arm64")'
 
   compose-smoke:
     needs: [backend, frontend]
@@ -168,7 +228,7 @@ jobs:
   # Needs a repo secret OPSPILOT_TOKEN: a fine-grained token with Contents read/write on
   # rishabh30Gupta/opspilot only. Without it the job says so and succeeds.
   bump-gitops:
-    needs: [images, helm, compose-smoke]
+    needs: [manifest, helm, compose-smoke]
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     env:
