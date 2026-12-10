@@ -37,6 +37,17 @@ class Settings(BaseSettings):
     # How many days a job stays in the feed after it was last seen
     job_ttl_days: int = 21
 
+    @field_validator("database_url")
+    @classmethod
+    def _psycopg_driver(cls, v: str) -> str:
+        # Hosted Postgres (Neon, Render, Heroku-style) hands out postgres:// or postgresql:// URLs;
+        # SQLAlchemy would pick psycopg2 for those, which isn't installed. Use psycopg 3.
+        v = v.strip()
+        for prefix in ("postgres://", "postgresql://"):
+            if v.startswith(prefix):
+                return "postgresql+psycopg://" + v[len(prefix):]
+        return v
+
     @field_validator("jwt_secret")
     @classmethod
     def _blank_is_default(cls, v: str) -> str:

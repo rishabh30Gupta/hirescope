@@ -1,0 +1,28 @@
+# SITE_ADDRESS comes from .env: ":80" serves plain HTTP on the IP; a hostname such as
+# hirescope-demo.duckdns.org makes Caddy fetch and renew a Let's Encrypt certificate itself.
+{$SITE_ADDRESS}
+
+encode zstd gzip
+
+header {
+	Strict-Transport-Security "max-age=31536000"
+	X-Content-Type-Options "nosniff"
+	X-Frame-Options "DENY"
+	Referrer-Policy "strict-origin-when-cross-origin"
+	-Server
+}
+
+# Prometheus metrics stay inside the VM.
+@metrics path /metrics
+respond @metrics 404
+
+# /api goes straight to FastAPI, as the cluster ingress does; everything else to Next.js.
+handle /api/* {
+	reverse_proxy api:8000
+}
+handle /healthz {
+	reverse_proxy api:8000
+}
+handle {
+	reverse_proxy web:3000
+}
