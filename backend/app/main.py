@@ -50,6 +50,16 @@ async def metrics(request: Request, call_next):
     return response
 
 
+@app.middleware("http")
+async def no_store(request: Request, call_next):
+    # API answers are per-user (tokens, profile, kit). Tell every proxy and CDN in front, such as
+    # Vercel's rewrite, never to cache them.
+    response = await call_next(request)
+    if request.url.path.startswith("/api/"):
+        response.headers.setdefault("Cache-Control", "no-store")
+    return response
+
+
 app.include_router(auth.router)
 app.include_router(profile.router)
 app.include_router(jobs.router)

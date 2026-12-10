@@ -30,3 +30,16 @@ def test_blank_secret_falls_back_to_default_and_prod_rejects_it():
     assert s.jwt_secret == DEFAULT_JWT_SECRET
     with pytest.raises(RuntimeError, match="JWT_SECRET"):
         s.check_jwt_secret()
+
+
+@pytest.mark.parametrize(
+    ("given", "expected"),
+    [
+        ("postgres://u:p@db.example.com/app?sslmode=require", "postgresql+psycopg://u:p@db.example.com/app?sslmode=require"),
+        ("postgresql://u:p@db.example.com/app", "postgresql+psycopg://u:p@db.example.com/app"),
+        ("postgresql+psycopg://u:p@db/app", "postgresql+psycopg://u:p@db/app"),
+        ("sqlite:///./hirescope.db", "sqlite:///./hirescope.db"),
+    ],
+)
+def test_hosted_postgres_urls_use_psycopg3(given, expected):
+    assert Settings(database_url=given).database_url == expected

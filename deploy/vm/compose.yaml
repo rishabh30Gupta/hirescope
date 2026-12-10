@@ -1,0 +1,113 @@
+# Hirescope on one small VM (Oracle Cloud Always Free VM.Standard.E2.1.Micro: 1 OCPU, 1 GB RAM + swap).
+# Same images CI pushes to GHCR, pinned by commit. Caddy terminates HTTPS and routes /api like the cluster ingress.
+#
+#   cd /opt/hirescope && docker compose up -d --wait
+#
+# .env (created by cloud-init on the VM, never committed) holds APP_ENV, JWT_SECRET, DATA_KEY,
+# POSTGRES_PASSWORD, SITE_ADDRESS and optionally ADZUNA_APP_ID/ADZUNA_APP_KEY and HIRESCOPE_TAG.
+
+name: hirescope
+
+x-logging: &logging
+  logging:
+    driver: json-file
+    options: { max-size: "10m", max-file: "3" }
+
+x-backend: &backend
+  image: ghcr.io/rishabh30gupta/hirescope-api:${HIRESCOPE_TAG:-sha-00d947aff595246eb7da64cc215e7cd699008619}
+  env_file: .env
+  environment:
+    DATABASE_URL: postgresql+psycopg://hirescope:${POSTGRES_PASSWORD:?set in .env}@db:5432/hirescope
+    AUTO_CREATE_TABLES: "false"
+  depends_on:
+    db:
+      condition: service_healthy
+  restart: unless-stopped
+  <<: *logging
+
+services:
+  db:
+    image: postgres:17-alpine
+    # Sized for 1 GB of RAM.
+    command: ["postgres", "-c", "shared_buffers=32MB", "-c", "max_connections=30", "-c", "work_mem=2MB"]
+    environment:
+      POSTGRES_USER: hirescope
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set in .env}
+      POSTGRES_DB: hirescope
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U hirescope -d hirescope"]
+      interval: 10s
+      timeout: 3s
+      retries: 20
+    mem_limit: 256m
+    restart: unless-stopped
+    <<: *logging
+
+  migrate:
+    <<: *backend
+    command: ["alembic", "upgrade", "head"]
+    restart: "no"
+
+  api:
+    <<: *backend
+    depends_on:
+      db:
+        condition: service_healthy
+      migrate:
+        condition: service_completed_successfully
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/readyz', timeout=3)"]
+      interval: 15s
+      timeout: 5s
+      retries: 10
+      start_period: 20s
+    mem_limit: 256m
+
+  worker:
+    <<: *backend
+    command: ["python", "-m", "app.ingest", "--loop", "--interval", "3600"]
+    depends_on:
+      db:
+        condition: service_healthy
+      api:
+        condition: service_healthy
+    mem_limit: 384m
+
+  web:
+    image: ghcr.io/rishabh30gupta/hirescope-web:${HIRESCOPE_TAG:-sha-00d947aff595246eb7da64cc215e7cd699008619}
+    depends_on:
+      api:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:3000/login"]
+      interval: 15s
+      timeout: 5s
+      retries: 10
+    mem_limit: 256m
+    restart: unless-stopped
+    <<: *logging
+
+  caddy:
+    image: caddy:2-alpine
+    env_file: .env
+    ports:
+      - "80:80"
+      - "443:443"
+      - "443:443/udp"
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+    depends_on:
+      web:
+        condition: service_healthy
+    mem_limit: 64m
+    restart: unless-stopped
+    <<: *logging
+
+volumes:
+  pgdata:
+  caddy_data:
+  caddy_config:

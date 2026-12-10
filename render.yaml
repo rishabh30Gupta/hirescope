@@ -1,0 +1,34 @@
+# Render Blueprint for the Hirescope API (free plan). Render builds backend/Dockerfile from this repo.
+# Secrets marked sync: false are entered once in the Render dashboard and never committed.
+# Website: Vercel (frontend/). Database: Neon. Hourly ingest: .github/workflows/ingest.yml.
+services:
+  - type: web
+    name: hirescope-api
+    runtime: docker
+    plan: free
+    region: singapore            # closest Render region to India; Neon project is in AWS Singapore too
+    rootDir: backend
+    dockerfilePath: ./Dockerfile
+    dockerContext: .
+    # Free instances have no pre-deploy step, so migrate on start. The Alembic advisory lock keeps
+    # overlapping starts safe.
+    dockerCommand: sh -c "alembic upgrade head && exec uvicorn app.main:app --host 0.0.0.0 --port 8000 --proxy-headers"
+    healthCheckPath: /readyz
+    autoDeployTrigger: checksPass  # deploy main only after CI passes
+    envVars:
+      - key: PORT
+        value: "8000"
+      - key: APP_ENV
+        value: prod
+      - key: AUTO_CREATE_TABLES
+        value: "false"
+      - key: JWT_SECRET
+        generateValue: true       # random 256-bit value made by Render
+      - key: DATA_KEY             # Fernet key: python -c "from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())"
+        sync: false
+      - key: DATABASE_URL         # Neon connection string (postgresql://...?sslmode=require)
+        sync: false
+      - key: ADZUNA_APP_ID
+        sync: false
+      - key: ADZUNA_APP_KEY
+        sync: false

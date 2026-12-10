@@ -167,3 +167,9 @@ def test_upsert_trims_long_values_on_update_too():
         job = db.scalar(select(Job).where(Job.external_id == "long:1"))
         assert len(many_cities) > 300
         assert len(job.location) == 300
+
+
+def test_api_responses_are_never_cached(client):
+    # The live site proxies /api through Vercel; per-user answers must not land in a shared cache.
+    assert client.get("/api/auth/me").headers["cache-control"] == "no-store"
+    assert "cache-control" not in client.get("/healthz").headers
