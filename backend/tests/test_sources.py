@@ -1,5 +1,6 @@
 import httpx
 
+from app.enrich import enrich
 from app.matching import score
 from app.sources.adzuna import AdzunaSource
 from app.sources.ats import AshbySource, GreenhouseSource, LeverSource
@@ -42,6 +43,23 @@ def test_lever_and_ashby():
     lv.delay_seconds = ab.delay_seconds = 0
     assert lv.fetch(c, Q)[0].remote is True
     assert ab.fetch(c, Q)[0].location == "Pune"
+
+
+def test_lever_reads_lists_and_additional():
+    # Lever puts requirements in `lists`; years of experience there must reach enrichment.
+    lever = [{"id": "a", "text": "DevOps Engineer", "hostedUrl": "https://l/a",
+              "categories": {"location": "Bengaluru"},
+              "descriptionPlain": "Join the platform team.",
+              "lists": [{"text": "What we require", "content": "<li>3+ years of experience with Kubernetes</li>"},
+                        {"text": "Nice to have", "content": ""}],
+              "additionalPlain": "We sponsor visas."}]
+    src = LeverSource([{"slug": "beta"}])
+    src.delay_seconds = 0
+    job = src.fetch(client_for({"https://api.lever.co/v0/postings/beta": lever}), Q)[0]
+    assert job.description == ("Join the platform team.\n\nWhat we require: 3+ years of experience with Kubernetes"
+                               "\n\nWe sponsor visas.")
+    e = enrich(job.title, job.description)
+    assert e.years_min == 3 and "Kubernetes" in e.skills
 
 
 def test_board_failure_is_isolated():

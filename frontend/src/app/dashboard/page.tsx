@@ -46,6 +46,9 @@ export default function Dashboard() {
   const [platforms, setPlatforms] = useState<string[]>([]);     // the user's feed sources
   const [offPlatforms, setOffPlatforms] = useState<string[]>([]); // unticked in the filter
   const [offLevels, setOffLevels] = useState<string[]>([]);
+  const [maxYears, setMaxYears] = useState("");            // "" = any; else the most years a job may ask for
+  const [includeUnstated, setIncludeUnstated] = useState(true);
+  const [myYears, setMyYears] = useState<number | null>(null);
   const [feed, setFeed] = useState<Feed | null>(null);
   const [page, setPage] = useState(0);
   const [links, setLinks] = useState<QuickLink[]>([]);
@@ -63,6 +66,10 @@ export default function Dashboard() {
       const params: Record<string, string | number | boolean> = { tab, q, remote_only: remoteOnly,
         min_score: tab === "matches" ? minScore : 0, posted_within_hours: hours, limit: PAGE, offset: page * PAGE };
       if (offPlatforms.length) params.sources = platforms.filter((p) => !offPlatforms.includes(p)).join(",");
+      if (maxYears !== "") {
+        params.max_years = maxYears;
+        params.include_unstated = includeUnstated;
+      }
       if (offLevels.length) params.levels = LEVELS.map((l) => l.key).filter((l) => !offLevels.includes(l)).join(",");
       // Everything unticked means nothing can match; skip the request.
       const none = (offPlatforms.length && offPlatforms.length >= platforms.length) || offLevels.length >= LEVELS.length;
@@ -71,7 +78,7 @@ export default function Dashboard() {
     } finally {
       if (id === requestId.current) setLoading(false);
     }
-  }, [tab, q, remoteOnly, minScore, hours, page, platforms, offPlatforms, offLevels]);
+  }, [tab, q, remoteOnly, minScore, hours, page, platforms, offPlatforms, offLevels, maxYears, includeUnstated]);
 
   const loadStats = useCallback(() => {
     api.stats().then((s) => { setCounts(s.tracker); setIndexed(s.jobs_indexed); });
@@ -80,6 +87,7 @@ export default function Dashboard() {
   useEffect(() => {
     if (!user) return;
     api.quickLinks().then(setLinks);
+    api.getProfile().then((p) => setMyYears(p.years_experience ?? null));
     api.sources().then((all) => {
       setPlatforms(all.filter((s) => s.kind === "feed" && s.selected).map((s) => s.key));
       setSourcesReady(true);
@@ -100,7 +108,7 @@ export default function Dashboard() {
     return () => clearTimeout(t);
   }, [feed]);
 
-  useEffect(() => setPage(0), [tab, q, remoteOnly, minScore, hours, offPlatforms, offLevels]);
+  useEffect(() => setPage(0), [tab, q, remoteOnly, minScore, hours, offPlatforms, offLevels, maxYears, includeUnstated]);
 
   async function onStatus(job: Job, status: JobStatus | null) {
     await api.setStatus(job.id, status);
@@ -175,6 +183,27 @@ export default function Dashboard() {
               </label>
             ))}
           </fieldset>
+
+          <div className="side-group filter-group">
+            <label className="field">
+              <span className="side-title">Years asked</span>
+              <select className="input" value={maxYears} onChange={(e) => setMaxYears(e.target.value)}>
+                <option value="">Any</option>
+                {myYears !== null && ![2, 5, 8].includes(myYears) && (
+                  <option value={String(myYears)}>Up to my {myYears} years</option>
+                )}
+                {[2, 5, 8].map((y) => (
+                  <option key={y} value={String(y)}>{`Up to ${y} years${myYears === y ? " (yours)" : ""}`}</option>
+                ))}
+              </select>
+            </label>
+            {maxYears !== "" && (
+              <label className="check">
+                <input type="checkbox" checked={includeUnstated} onChange={(e) => setIncludeUnstated(e.target.checked)} />
+                Include jobs that don&apos;t say
+              </label>
+            )}
+          </div>
 
           {platforms.length > 1 && (
             <fieldset className="side-group filter-group">
