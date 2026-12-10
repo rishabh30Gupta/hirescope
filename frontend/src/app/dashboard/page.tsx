@@ -3,7 +3,7 @@
 import { ArrowUpRight, ChevronLeft, ChevronRight, ClipboardList, Inbox, LogOut, Search, SlidersHorizontal } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 
 import { Wordmark } from "@/components/Brand";
 import { JobCard } from "@/components/JobCard";
@@ -52,8 +52,12 @@ export default function Dashboard() {
   const [counts, setCounts] = useState<Record<string, number>>({});
   const [indexed, setIndexed] = useState(0);
   const [loading, setLoading] = useState(false);
+  const [sourcesReady, setSourcesReady] = useState(false);
+  const [slow, setSlow] = useState(false); // first load still running after a few seconds (API waking up)
+  const requestId = useRef(0);
 
   const load = useCallback(async () => {
+    const id = ++requestId.current;
     setLoading(true);
     try {
       const params: Record<string, string | number | boolean> = { tab, q, remote_only: remoteOnly,
@@ -62,9 +66,10 @@ export default function Dashboard() {
       if (offLevels.length) params.levels = LEVELS.map((l) => l.key).filter((l) => !offLevels.includes(l)).join(",");
       // Everything unticked means nothing can match; skip the request.
       const none = (offPlatforms.length && offPlatforms.length >= platforms.length) || offLevels.length >= LEVELS.length;
-      setFeed(none ? { jobs: [], total: 0, last_updated: null } : await api.feed(params));
+      const next = none ? { jobs: [], total: 0, last_updated: null } : await api.feed(params);
+      if (id === requestId.current) setFeed(next); // a newer request (filters changed) wins
     } finally {
-      setLoading(false);
+      if (id === requestId.current) setLoading(false);
     }
   }, [tab, q, remoteOnly, minScore, hours, page, platforms, offPlatforms, offLevels]);
 
@@ -75,15 +80,25 @@ export default function Dashboard() {
   useEffect(() => {
     if (!user) return;
     api.quickLinks().then(setLinks);
-    api.sources().then((all) => setPlatforms(all.filter((s) => s.kind === "feed" && s.selected).map((s) => s.key)));
+    api.sources().then((all) => {
+      setPlatforms(all.filter((s) => s.kind === "feed" && s.selected).map((s) => s.key));
+      setSourcesReady(true);
+    });
     loadStats();
   }, [user, loadStats]);
 
   useEffect(() => {
-    if (!user) return;
+    if (!user || !sourcesReady) return; // the feed depends on the user's sources; one request, not two
     const t = setTimeout(load, q ? 300 : 0); // debounce search typing
     return () => clearTimeout(t);
-  }, [user, load, q]);
+  }, [user, sourcesReady, load, q]);
+
+  // The free API sleeps when idle; say so if the first load takes a while.
+  useEffect(() => {
+    if (feed) return setSlow(false);
+    const t = setTimeout(() => setSlow(true), 4000);
+    return () => clearTimeout(t);
+  }, [feed]);
 
   useEffect(() => setPage(0), [tab, q, remoteOnly, minScore, hours, offPlatforms, offLevels]);
 
@@ -220,7 +235,24 @@ export default function Dashboard() {
             ))}
           </nav>
 
-          <div className="sheet" aria-busy={loading} style={{ opacity: loading ? 0.6 : 1, transition: "opacity 150ms" }}>
+          <div className="sheet" aria-busy={loading || !feed} style={{ opacity: feed && loading ? 0.6 : 1, transition: "opacity 150ms" }}>
+            {!feed && (
+              <div role="status">
+                <p className="loading-note">
+                  {slow ? "Waking the server up. After a quiet spell the first load can take up to a minute" : "Loading matches"}
+                </p>
+                {[0, 1, 2, 3].map((i) => (
+                  <div key={i} className="skeleton-row" aria-hidden="true">
+                    <div className="skel" style={{ width: 32, height: 20 }} />
+                    <div style={{ display: "grid", gap: 8 }}>
+                      <div className="skel" style={{ width: "45%", height: 14 }} />
+                      <div className="skel" style={{ width: "70%" }} />
+                      <div className="skel" style={{ width: "35%" }} />
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
             {feed?.jobs.map((job, i) => (
               <JobCard key={job.id} job={job} onStatus={onStatus} lead={showLead && i === 0} />
             ))}
