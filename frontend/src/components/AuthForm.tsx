@@ -12,7 +12,7 @@ import { api, auth, type Job } from "@/lib/api";
 // Example rows for the preview beside the form. Labelled as an example on screen.
 const day = (n: number) => new Date(Date.now() - n * 86_400_000).toISOString();
 const base = { url: "#", remote: false, salary_min: null, salary_max: null, currency: null, status: null, reasons: [],
-  first_seen_at: day(0), years_max: null };
+  first_seen_at: day(0), years_max: null, referral_asked_at: null };
 const EXAMPLE: Job[] = [
   { ...base, id: 1, source: "greenhouse", title: "DevOps Engineer", company: "Postman", location: "Bengaluru",
     level: "mid", years_min: 2, posted_at: day(0), score: 91, matched_skills: ["Kubernetes", "AWS", "Terraform", "Jenkins"], missing_skills: ["Prometheus"],

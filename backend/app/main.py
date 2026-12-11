@@ -11,7 +11,7 @@ from sqlalchemy import text
 from .config import get_settings
 from .db import engine, init_db
 from .metrics import IngestCollector
-from .routers import auth, jobs, kit, profile
+from .routers import auth, jobs, kit, profile, referral
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s %(message)s")
 
@@ -64,6 +64,7 @@ app.include_router(auth.router)
 app.include_router(profile.router)
 app.include_router(jobs.router)
 app.include_router(kit.router)
+app.include_router(referral.router)
 
 
 @app.get("/healthz", include_in_schema=False)

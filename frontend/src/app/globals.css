@@ -172,7 +172,7 @@ button { font: inherit; color: inherit; }
 .lead { padding: 24px; display: grid; grid-template-columns: 56px minmax(0, 1fr) auto; gap: 20px; align-items: start; background: linear-gradient(#ffffff, #fcfcfc); }
 .lead-label { font-size: 12px; color: var(--accent); font-weight: 500; }
 .lead .job-title { font-size: 18px; line-height: 24px; }
-.breakdown { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 16px; padding-top: 16px; margin-top: 4px; border-top: 1px dashed var(--line-strong); }
+.breakdown { display: grid; grid-template-columns: repeat(auto-fit, minmax(128px, 1fr)); gap: 16px; padding-top: 16px; margin-top: 4px; border-top: 1px dashed var(--line-strong); }
 .factor { display: grid; gap: 8px; }
 .factor-bar { height: 4px; border-radius: 2px; background: var(--raised); overflow: hidden; }
 .factor-bar i { display: block; height: 100%; background: var(--ink); border-radius: 2px; }

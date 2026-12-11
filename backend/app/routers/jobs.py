@@ -12,13 +12,14 @@ from ..models import IngestRun, Job, User, UserJob
 from ..schemas import FeedOut, JobOut, StatusIn
 from ..security import current_user
 from ..sources.catalog import FEED_KEYS
+from .referral import asked_by_company
 
 router = APIRouter(prefix="/api/jobs", tags=["jobs"])
 MAX_CANDIDATES = 2000
 LPA = 100_000
 
 
-def _to_out(job: Job, user: User, status_: str | None) -> JobOut:
+def _to_out(job: Job, user: User, status_: str | None, asked: dict[str, datetime] | None = None) -> JobOut:
     p = user.profile
     m = score(job.title, job.description, job.location, job.remote,
               p.skills, p.target_titles, p.locations, p.remote_ok, p.years_experience,
@@ -29,6 +30,7 @@ def _to_out(job: Job, user: User, status_: str | None) -> JobOut:
         currency=job.currency, posted_at=job.posted_at, first_seen_at=job.first_seen_at, level=job.level,
         years_min=job.years_min, years_max=job.years_max, score=m.score, matched_skills=m.matched_skills,
         missing_skills=m.missing_skills, reasons=m.reasons, breakdown=m.breakdown, status=status_,
+        referral_asked_at=(asked or {}).get(job.company.lower()),
     )
 
 
@@ -57,6 +59,7 @@ def feed(
         raise HTTPException(status.HTTP_409_CONFLICT, "Finish onboarding first")
 
     statuses = {uj.job_id: uj.status for uj in db.scalars(select(UserJob).where(UserJob.user_id == user.id))}
+    asked = asked_by_company(db, user.id)
     chosen = {s.source for s in user.sources} & FEED_KEYS
     platforms = _csv(sources)
     if platforms:
@@ -99,7 +102,7 @@ def feed(
             continue
         if tab == "matches" and min_salary and job.salary_max and job.currency == "INR" and job.salary_max < min_salary:
             continue
-        out = _to_out(job, user, statuses.get(job.id))
+        out = _to_out(job, user, statuses.get(job.id), asked)
         if out.score >= min_score and (job.fingerprint not in best or out.score > best[job.fingerprint].score):
             best[job.fingerprint] = out
     results = list(best.values())
@@ -126,7 +129,7 @@ def set_status(job_id: int, body: StatusIn, user: User = Depends(current_user), 
         uj.status, uj.note = body.status, body.note
         db.add(uj)
     db.commit()
-    return _to_out(job, user, body.status)
+    return _to_out(job, user, body.status, asked_by_company(db, user.id))
 
 
 @router.get("/stats")
