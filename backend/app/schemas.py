@@ -90,6 +90,7 @@ class JobOut(BaseModel):
     reasons: list[str]
     breakdown: dict[str, int]
     status: str | None = None
+    referral_asked_at: datetime | None = None   # latest referral ask at this company, if any
 
 
 class FeedOut(BaseModel):
@@ -167,3 +168,15 @@ class JobKitOut(BaseModel):
     fields: list[KitField]
     note: str            # a short cover note drafted from this job and the profile
     answers: list[KitAnswer]
+
+
+class ReferralOut(BaseModel):
+    job_id: int
+    title: str
+    company: str
+    url: str
+    message: str                  # for a connection: a LinkedIn message, email or chat
+    connection_note: str          # fits LinkedIn's 300-character note on a connection request
+    people_search_url: str        # LinkedIn's own people search for this company; the user picks the person
+    asked_at: datetime | None     # latest ask at this company
+    asked_this_job: bool

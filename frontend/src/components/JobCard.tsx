@@ -1,6 +1,6 @@
 "use client";
 
-import { Bookmark, BookmarkCheck, Briefcase, Check, ClipboardList, EyeOff, Eye, MapPin, ArrowUpRight, Clock, IndianRupee, Building2 } from "lucide-react";
+import { Bookmark, BookmarkCheck, Briefcase, Check, ClipboardList, EyeOff, Eye, MapPin, ArrowUpRight, Clock, IndianRupee, Building2, Users } from "lucide-react";
 
 import { Reading } from "@/components/Brand";
 import { LEVELS, PLATFORM_LABEL, type Job, type JobStatus } from "@/lib/api";
@@ -47,6 +47,19 @@ function openAnswers(jobId: number) {
   window.open(`/kit/${jobId}`, "hirescope-answers", `popup,width=${w},height=${h},left=${left},top=${window.screenY + 64}`);
 }
 
+/** Opens the referral drafts for this job in the same kind of small window. */
+function openReferral(jobId: number) {
+  const w = 460;
+  const h = Math.min(860, window.screen.availHeight - 80);
+  const left = Math.max(0, window.screenX + window.outerWidth - w - 24);
+  window.open(`/referral/${jobId}`, "hirescope-referral", `popup,width=${w},height=${h},left=${left},top=${window.screenY + 64}`);
+}
+
+function shortDay(iso: string): string {
+  const t = new Date(/[zZ]|[+-]\d\d:\d\d$/.test(iso) ? iso : iso + "Z");
+  return t.toLocaleDateString(undefined, { day: "numeric", month: "short" });
+}
+
 type Props = { job: Job; onStatus?: (job: Job, status: JobStatus | null) => void; lead?: boolean };
 
 export function JobCard({ job, onStatus, lead = false }: Props) {
@@ -79,6 +92,7 @@ export function JobCard({ job, onStatus, lead = false }: Props) {
           </div>
           <p className="meta ink-3">
             From {PLATFORM_LABEL[job.source] ?? job.source} · fetched {ago(job.first_seen_at).toLowerCase()}
+            {job.referral_asked_at && <> · referral asked at {job.company} on {shortDay(job.referral_asked_at)}</>}
           </p>
         </div>
 
@@ -124,6 +138,9 @@ export function JobCard({ job, onStatus, lead = false }: Props) {
           )}
           <button className="btn btn-sm" onClick={() => openAnswers(job.id)} title="Your answers for this form, in a small window">
             <ClipboardList className="icon" />Answers
+          </button>
+          <button className="btn btn-sm" onClick={() => openReferral(job.id)} title="Draft a referral request and find people there">
+            <Users className="icon" />Referral
           </button>
           <a className={`btn btn-sm ${lead ? "btn-primary" : ""}`} href={job.url} target="_blank" rel="noopener noreferrer"
             onClick={() => !job.status && set("saved")}>

@@ -50,6 +50,7 @@ export type Job = {
   reasons: string[];
   breakdown: { skills: number; title: number; location: number; experience: number };
   status: JobStatus | null;
+  referral_asked_at: string | null;   // latest referral ask at this company
 };
 export type Feed = { jobs: Job[]; total: number; last_updated: string | null };
 
@@ -74,6 +75,15 @@ export type JobKit = {
   fields: { key: string; label: string; value: string }[];
   note: string;
   answers: KitAnswer[];
+};
+
+export type Referral = {
+  job_id: number; title: string; company: string; url: string;
+  message: string;
+  connection_note: string;      // fits LinkedIn's 300-character connection note
+  people_search_url: string;    // LinkedIn's own people search; the user picks the person
+  asked_at: string | null;
+  asked_this_job: boolean;
 };
 
 const TOKEN_KEY = "hirescope_token";
@@ -164,5 +174,8 @@ export const api = {
   putKit: (k: Kit) => request<KitOut>("/api/kit", { method: "PUT", body: JSON.stringify(k) }),
   deleteKit: () => request<void>("/api/kit", { method: "DELETE" }),
   jobKit: (jobId: number) => request<JobKit>(`/api/jobs/${jobId}/kit`),
+  referral: (jobId: number) => request<Referral>(`/api/jobs/${jobId}/referral`),
+  setReferralAsked: (jobId: number, asked: boolean) =>
+    request<Referral>(`/api/jobs/${jobId}/referral`, { method: asked ? "PUT" : "DELETE" }),
   stats: () => request<{ tracker: Record<string, number>; jobs_indexed: number }>("/api/jobs/stats"),
 };

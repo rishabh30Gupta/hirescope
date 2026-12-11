@@ -80,6 +80,15 @@ export default function Dashboard() {
     }
   }, [tab, q, remoteOnly, minScore, hours, page, platforms, offPlatforms, offLevels, maxYears, includeUnstated]);
 
+  // The referral window tells us when you mark an ask, so the card shows it without a reload.
+  useEffect(() => {
+    const onMessage = (e: MessageEvent) => {
+      if (e.origin === window.location.origin && e.data?.type === "hirescope:referral") load();
+    };
+    window.addEventListener("message", onMessage);
+    return () => window.removeEventListener("message", onMessage);
+  }, [load]);
+
   const loadStats = useCallback(() => {
     api.stats().then((s) => { setCounts(s.tracker); setIndexed(s.jobs_indexed); });
   }, []);

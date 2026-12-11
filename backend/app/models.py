@@ -110,6 +110,21 @@ class ApplicationKit(Base):
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, onupdate=utcnow)
 
 
+class ReferralAsk(Base):
+    """The user marked that they asked someone for a referral for this job. Only the date is kept, never who:
+    the person is picked and messaged on LinkedIn by the user. `company` survives the job being pruned, so the
+    mark still shows on that company's other jobs."""
+
+    __tablename__ = "referral_asks"
+    __table_args__ = (UniqueConstraint("user_id", "job_id"),)
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    job_id: Mapped[int | None] = mapped_column(ForeignKey("jobs.id", ondelete="SET NULL"), default=None)
+    company: Mapped[str] = mapped_column(String(200))
+    asked_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+
 class IngestRun(Base):
     """One run of the ingestion worker, per source. Powers the 'last updated' badge and alerting."""
 
