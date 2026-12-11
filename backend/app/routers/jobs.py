@@ -9,6 +9,7 @@ from ..db import get_db
 from ..enrich import LEVELS
 from ..matching import score
 from ..models import IngestRun, Job, User, UserJob
+from ..resume import CITIES, has_term
 from ..schemas import FeedOut, JobOut, StatusIn
 from ..security import current_user
 from ..sources.catalog import FEED_KEYS
@@ -31,7 +32,17 @@ def _to_out(job: Job, user: User, status_: str | None, asked: dict[str, datetime
         years_min=job.years_min, years_max=job.years_max, score=m.score, matched_skills=m.matched_skills,
         missing_skills=m.missing_skills, reasons=m.reasons, breakdown=m.breakdown, status=status_,
         referral_asked_at=(asked or {}).get(job.company.lower()),
+        in_india=in_india(job.location),
     )
+
+
+INDIA_TERMS = sorted({"india", *(p for pats in CITIES.values() for p in pats)})
+
+
+def in_india(location: str) -> bool:
+    """The posting names India or an Indian city ("Bengaluru", "Remote - India"). A bare "Remote" doesn't count."""
+    low = (location or "").lower()
+    return any(has_term(low, t) for t in INDIA_TERMS)
 
 
 def _csv(value: str) -> set[str]:
@@ -50,6 +61,8 @@ def feed(
     max_years: float | None = Query(None, ge=0, le=50,
                                     description="Keep jobs whose stated minimum years is at most this"),
     include_unstated: bool = Query(True, description="With max_years: keep jobs that don't state years"),
+    region: str = Query("india_first", pattern="^(india_first|india|anywhere)$",
+                        description="india_first: jobs in India above the rest; india: only India; anywhere"),
     limit: int = Query(30, ge=1, le=100),
     offset: int = Query(0, ge=0),
     user: User = Depends(current_user),
@@ -98,6 +111,8 @@ def feed(
         if max_years is not None and (job.years_min > max_years if job.years_min is not None
                                       else not include_unstated):
             continue
+        if region == "india" and not in_india(job.location):
+            continue
         if needle and needle not in f"{job.title} {job.company} {job.location}".lower():
             continue
         if tab == "matches" and min_salary and job.salary_max and job.currency == "INR" and job.salary_max < min_salary:
@@ -108,7 +123,10 @@ def feed(
     results = list(best.values())
 
     if tab == "matches":
-        results.sort(key=lambda j: (j.score, j.posted_at.timestamp() if j.posted_at else 0), reverse=True)
+        # India first is a stated, user-chosen order: Indian jobs by fit, then the rest by fit.
+        first = region == "india_first"
+        results.sort(key=lambda j: (first and j.in_india, j.score, j.posted_at.timestamp() if j.posted_at else 0),
+                     reverse=True)
     last = db.scalar(select(func.max(IngestRun.finished_at)).where(IngestRun.ok.is_(True)))
     return FeedOut(jobs=results[offset:offset + limit], total=len(results), last_updated=last)
 

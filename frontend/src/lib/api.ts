@@ -51,6 +51,7 @@ export type Job = {
   breakdown: { skills: number; title: number; location: number; experience: number };
   status: JobStatus | null;
   referral_asked_at: string | null;   // latest referral ask at this company
+  in_india: boolean;
 };
 export type Feed = { jobs: Job[]; total: number; last_updated: string | null };
 
@@ -165,7 +166,7 @@ export const api = {
   sources: () => request<Source[]>("/api/sources"),
   putSources: (keys: string[]) =>
     request<Source[]>("/api/sources", { method: "PUT", body: JSON.stringify({ sources: keys }) }),
-  quickLinks: () => request<QuickLink[]>("/api/quick-links"),
+  quickLinks: (hours = 168) => request<QuickLink[]>(`/api/quick-links?hours=${hours}`),
   feed: (params: Record<string, string | number | boolean>) =>
     request<Feed>("/api/jobs?" + new URLSearchParams(Object.entries(params).map(([k, v]) => [k, String(v)]))),
   setStatus: (id: number, status: JobStatus | null) =>

@@ -78,6 +78,8 @@ def upsert(db: Session, jobs: list[NormalizedJob]) -> int:
             # Same limits as the insert below: Postgres rejects strings longer than the column (SQLite doesn't).
             existing.title, existing.location = nj.title[:300], nj.location[:300]
             existing.description = nj.description[:20000]
+            if nj.posted_at:
+                existing.posted_at = nj.posted_at
             existing.skills, existing.years_min, existing.years_max, existing.level = (
                 e.skills, e.years_min, e.years_max, e.level)
             continue

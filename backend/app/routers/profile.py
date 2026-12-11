@@ -1,4 +1,4 @@
-from fastapi import APIRouter, Depends, File, HTTPException, UploadFile, status
+from fastapi import APIRouter, Depends, File, HTTPException, Query, UploadFile, status
 from sqlalchemy import delete
 from sqlalchemy.orm import Session
 
@@ -7,7 +7,7 @@ from ..models import Profile, User, UserSource
 from ..resume import MAX_BYTES, ResumeError, extract_text, suggest
 from ..schemas import ProfileIn, ProfileOut, QuickLink, ResumeSuggestion, SourceOut, SourcesIn
 from ..security import current_user
-from ..sources.catalog import CATALOG, CATALOG_BY_KEY, quick_search_url
+from ..sources.catalog import CATALOG, CATALOG_BY_KEY, LINK_PRIORITY, quick_search_url
 
 router = APIRouter(prefix="/api", tags=["profile"])
 
@@ -53,19 +53,20 @@ def put_sources(body: SourcesIn, user: User = Depends(current_user), db: Session
 
 
 @router.get("/quick-links", response_model=list[QuickLink])
-def quick_links(user: User = Depends(current_user)):
-    """Pre-filled searches on sites without a public API (LinkedIn, Naukri, ...)."""
+def quick_links(hours: int = Query(168, ge=1, le=168), user: User = Depends(current_user)):
+    """Pre-filled searches on sites without a public API (LinkedIn, Naukri, ...), in priority order, limited to
+    jobs posted within `hours` where the site allows it."""
     if user.profile is None:
         return []
     p = user.profile
     location = (p.locations or [""])[0]
     links = []
-    for s in user.sources:
+    for s in sorted(user.sources, key=lambda s: LINK_PRIORITY.get(s.source, len(LINK_PRIORITY))):
         info = CATALOG_BY_KEY.get(s.source)
         if not info or info.kind != "link":
             continue
         for title in p.target_titles[:3]:
-            url = quick_search_url(info.key, title, location, p.years_experience, p.remote_ok)
+            url = quick_search_url(info.key, title, location, p.years_experience, p.remote_ok, hours)
             if url:
                 links.append(QuickLink(source=info.key, name=info.name, title=title, url=url))
     return links

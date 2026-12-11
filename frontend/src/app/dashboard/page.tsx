@@ -46,6 +46,7 @@ export default function Dashboard() {
   const [platforms, setPlatforms] = useState<string[]>([]);     // the user's feed sources
   const [offPlatforms, setOffPlatforms] = useState<string[]>([]); // unticked in the filter
   const [offLevels, setOffLevels] = useState<string[]>([]);
+  const [region, setRegion] = useState("india_first");     // India first, India only or anywhere
   const [maxYears, setMaxYears] = useState("");            // "" = any; else the most years a job may ask for
   const [includeUnstated, setIncludeUnstated] = useState(true);
   const [myYears, setMyYears] = useState<number | null>(null);
@@ -66,6 +67,7 @@ export default function Dashboard() {
       const params: Record<string, string | number | boolean> = { tab, q, remote_only: remoteOnly,
         min_score: tab === "matches" ? minScore : 0, posted_within_hours: hours, limit: PAGE, offset: page * PAGE };
       if (offPlatforms.length) params.sources = platforms.filter((p) => !offPlatforms.includes(p)).join(",");
+      params.region = region;
       if (maxYears !== "") {
         params.max_years = maxYears;
         params.include_unstated = includeUnstated;
@@ -78,7 +80,13 @@ export default function Dashboard() {
     } finally {
       if (id === requestId.current) setLoading(false);
     }
-  }, [tab, q, remoteOnly, minScore, hours, page, platforms, offPlatforms, offLevels, maxYears, includeUnstated]);
+  }, [tab, q, remoteOnly, minScore, hours, page, platforms, offPlatforms, offLevels, maxYears, includeUnstated, region]);
+
+  // Quick links carry the same "Posted within" (LinkedIn to the hour, Naukri and Indeed in days).
+  useEffect(() => {
+    if (!user) return;
+    api.quickLinks(hours).then(setLinks).catch(() => setLinks([]));
+  }, [user, hours]);
 
   // The referral window tells us when you mark an ask, so the card shows it without a reload.
   useEffect(() => {
@@ -95,7 +103,6 @@ export default function Dashboard() {
 
   useEffect(() => {
     if (!user) return;
-    api.quickLinks().then(setLinks);
     api.getProfile().then((p) => setMyYears(p.years_experience ?? null));
     api.sources().then((all) => {
       setPlatforms(all.filter((s) => s.kind === "feed" && s.selected).map((s) => s.key));
@@ -117,7 +124,7 @@ export default function Dashboard() {
     return () => clearTimeout(t);
   }, [feed]);
 
-  useEffect(() => setPage(0), [tab, q, remoteOnly, minScore, hours, offPlatforms, offLevels, maxYears, includeUnstated]);
+  useEffect(() => setPage(0), [tab, q, remoteOnly, minScore, hours, offPlatforms, offLevels, maxYears, includeUnstated, region]);
 
   async function onStatus(job: Job, status: JobStatus | null) {
     await api.setStatus(job.id, status);
@@ -176,6 +183,14 @@ export default function Dashboard() {
                 </label>
               </>
             )}
+            <label className="field">
+              <span className="side-title">Jobs in</span>
+              <select className="input" value={region} onChange={(e) => setRegion(e.target.value)}>
+                <option value="india_first">India first, then abroad</option>
+                <option value="india">India only</option>
+                <option value="anywhere">Anywhere, by fit</option>
+              </select>
+            </label>
             <label className="check">
               <input type="checkbox" checked={remoteOnly} onChange={(e) => setRemoteOnly(e.target.checked)} />
               Remote only
@@ -239,7 +254,10 @@ export default function Dashboard() {
           {links.length > 0 && (
             <section className="side-group" style={{ gap: 4 }}>
               <h2 className="side-title">Search elsewhere</h2>
-              <p className="meta ink-3" style={{ marginBottom: 4 }}>These sites don&apos;t share listings, so they open in a new tab</p>
+              <p className="meta ink-3" style={{ marginBottom: 4 }}>
+                These sites don&apos;t share listings, so they open in a new tab, filtered to the same posted-within time
+                where the site allows it
+              </p>
               {links.map((l) => (
                 <a key={l.url} href={l.url} target="_blank" rel="noopener noreferrer" className="side-link">
                   <span style={{ minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
