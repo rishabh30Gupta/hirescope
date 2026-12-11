@@ -6,25 +6,8 @@ import { useRouter } from "next/navigation";
 import { useState } from "react";
 
 import { Wordmark } from "@/components/Brand";
-import { JobCard } from "@/components/JobCard";
-import { api, auth, type Job } from "@/lib/api";
-
-// Example rows for the preview beside the form. Labelled as an example on screen.
-const day = (n: number) => new Date(Date.now() - n * 86_400_000).toISOString();
-const base = { url: "#", remote: false, salary_min: null, salary_max: null, currency: null, status: null, reasons: [],
-  first_seen_at: day(0), years_max: null, referral_asked_at: null, in_india: true };
-const EXAMPLE: Job[] = [
-  { ...base, id: 1, source: "greenhouse", title: "DevOps Engineer", company: "Postman", location: "Bengaluru",
-    level: "mid", years_min: 2, posted_at: day(0), score: 91, matched_skills: ["Kubernetes", "AWS", "Terraform", "Jenkins"], missing_skills: ["Prometheus"],
-    breakdown: { skills: 36, title: 30, location: 15, experience: 10 } },
-  { ...base, id: 2, source: "lever", title: "Site Reliability Engineer", company: "Razorpay", location: "Bengaluru",
-    level: "senior", years_min: 5, posted_at: day(1), score: 73, matched_skills: ["Kubernetes", "Prometheus"], missing_skills: ["Go"],
-    breakdown: { skills: 18, title: 30, location: 15, experience: 10 } },
-  { ...base, id: 3, source: "adzuna", title: "Cloud Engineer", company: "Infosys", location: "Hyderabad",
-    salary_min: 1_000_000, salary_max: 1_600_000, currency: "INR", level: null, years_min: null,
-    posted_at: day(2), score: 43, matched_skills: ["AWS"], missing_skills: ["Azure"],
-    breakdown: { skills: 18, title: 15, location: 0, experience: 10 } },
-];
+import { Sift } from "@/components/Sift";
+import { api, auth } from "@/lib/api";
 
 export function AuthForm({ mode }: { mode: "login" | "signup" }) {
   const router = useRouter();
@@ -93,13 +76,12 @@ export function AuthForm({ mode }: { mode: "login" | "signup" }) {
         </form>
       </section>
 
-      <aside className="auth-aside" aria-label="Example of a Hirescope job list">
-        <div className="preview">
-          <div className="sheet">
-            {EXAMPLE.map((j, i) => <JobCard key={j.id} job={j} lead={i === 0} />)}
-          </div>
-          <p className="preview-cap meta ink-3">Example list for a DevOps engineer in Bengaluru with 2 years of experience</p>
-        </div>
+      <aside className="auth-aside">
+        <Sift />
+        <p className="sift-cap">
+          Every posting gets a score from 0 to 100.
+          <span className="ink-3"> Only the ones that fit you come through</span>
+        </p>
       </aside>
     </main>
   );
