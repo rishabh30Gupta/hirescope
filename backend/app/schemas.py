@@ -91,6 +91,7 @@ class JobOut(BaseModel):
     breakdown: dict[str, int]
     status: str | None = None
     referral_asked_at: datetime | None = None   # latest referral ask at this company, if any
+    in_india: bool = False                       # location names India or an Indian city
 
 
 class FeedOut(BaseModel):

@@ -58,6 +58,14 @@ def test_onboarding_flow(client):
     assert any(link["source"] == "linkedin" and "linkedin.com/jobs" in link["url"] for link in links)
     assert all(link["source"] in {"linkedin", "naukri"} for link in links)
 
+    # Priority order (LinkedIn, Naukri, ...), and the window reaches the link.
+    r = client.put("/api/sources", json={"sources": ["greenhouse", "naukri", "indeed", "wellfound", "linkedin"]},
+                   headers=h)
+    order = list(dict.fromkeys(link["source"] for link in client.get("/api/quick-links", headers=h).json()))
+    assert order == ["linkedin", "naukri", "wellfound", "indeed"]
+    hourly = client.get("/api/quick-links", params={"hours": 1}, headers=h).json()
+    assert "f_TPR=r3600" in hourly[0]["url"]
+
 
 def test_unknown_source_rejected(client):
     h = signup(client)
@@ -179,3 +187,40 @@ def test_api_responses_are_never_cached(client):
     # The live site proxies /api through Vercel; per-user answers must not land in a shared cache.
     assert client.get("/api/auth/me").headers["cache-control"] == "no-store"
     assert "cache-control" not in client.get("/healthz").headers
+
+
+def test_india_first_only_and_anywhere(client):
+    from app.routers.jobs import in_india
+
+    assert in_india("Bengaluru, Karnataka") and in_india("Remote - India") and in_india("Gurgaon")
+    assert not in_india("Remote") and not in_india("Dublin, Ireland") and not in_india("Indianapolis, IN")
+
+    h = signup(client)
+    client.put("/api/profile", json={**PROFILE, "locations": ["Bengaluru"], "remote_ok": True}, headers=h)
+    client.put("/api/sources", json={"sources": ["greenhouse"]}, headers=h)
+    now = datetime.now(UTC)
+    with SessionLocal() as db:
+        upsert(db, [
+            # Abroad but a perfect title and remote: outscores the Pune job on fit.
+            NormalizedJob("greenhouse", "ie:1", "DevOps Engineer", "Abroad", "https://a.test/1", "Remote - Ireland",
+                          remote=True, description="Kubernetes AWS Terraform Jenkins", posted_at=now),
+            NormalizedJob("greenhouse", "in:2", "Cloud Engineer", "Desi", "https://d.test/2", "Pune, India",
+                          description="AWS", posted_at=now),
+        ])
+    order = lambda **p: [j["company"] for j in client.get("/api/jobs", params=p, headers=h).json()["jobs"]]  # noqa: E731
+    assert order(region="anywhere") == ["Abroad", "Desi"]        # by fit only
+    assert order() == ["Desi", "Abroad"]                         # default: India first
+    assert order(region="india") == ["Desi"]
+    assert client.get("/api/jobs", params={"region": "mars"}, headers=h).status_code == 422
+
+
+def test_refetch_updates_posted_at():
+    from app.models import Job
+
+    with SessionLocal() as db:
+        upsert(db, [NormalizedJob("greenhouse", "p:1", "DevOps Engineer", "Acme", "https://p.test/1", "Pune",
+                                  posted_at=datetime(2026, 12, 10, tzinfo=UTC))])
+        upsert(db, [NormalizedJob("greenhouse", "p:1", "DevOps Engineer", "Acme", "https://p.test/1", "Pune",
+                                  posted_at=datetime(2026, 11, 1, tzinfo=UTC))])
+        job = db.scalar(select(Job).where(Job.external_id == "p:1"))
+        assert (job.posted_at.month, job.posted_at.day) == (11, 1)

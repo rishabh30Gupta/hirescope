@@ -5,7 +5,9 @@ name: ingest
 
 on:
   schedule:
-    - cron: "17 * * * *"
+    # GitHub delays or drops scheduled runs under load (one ran 3 h late, then none for 4 h), so ask twice an
+    # hour, away from :00. An extra run is cheap: jobs are upserted, nothing is duplicated.
+    - cron: "7,37 * * * *"
   workflow_dispatch:
 
 permissions:

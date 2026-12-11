@@ -63,7 +63,7 @@ class GreenhouseSource(_BoardSource):
         out = []
         for j in resp.json().get("jobs", []):
             location = (j.get("location") or {}).get("name", "")
-            posted = _parse_dt(j.get("updated_at") or j.get("first_published"))
+            posted = _parse_dt(j.get("first_published") or j.get("updated_at"))  # updated_at moves on every edit
             desc = strip_html(j.get("content", ""))
             out.append(NormalizedJob(
                 source=self.key, external_id=f"{company['slug']}:{j['id']}", title=j.get("title", ""),

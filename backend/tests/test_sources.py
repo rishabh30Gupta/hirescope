@@ -101,5 +101,26 @@ def test_quick_search_urls():
     assert quick_search_url("unknown", "x", "y", 1, False) is None
 
 
+def test_quick_search_urls_follow_posted_within():
+    from urllib.parse import parse_qs, urlparse
+    q = lambda src, hours: parse_qs(urlparse(quick_search_url(src, "DevOps Engineer", "Pune", 2, False, hours)).query)  # noqa: E731
+    assert q("linkedin", 1)["f_TPR"] == ["r3600"]          # LinkedIn filters to the second
+    assert q("linkedin", 6)["f_TPR"] == ["r21600"]
+    assert q("linkedin", 168)["f_TPR"] == ["r604800"]
+    assert q("naukri", 1)["jobAge"] == ["1"] and q("naukri", 72)["jobAge"] == ["3"]
+    assert q("naukri", 168)["jobAge"] == ["7"]
+    assert q("indeed", 6)["fromage"] == ["1"] and q("indeed", 168)["fromage"] == ["7"]
+
+
+def test_greenhouse_uses_first_published_not_updated_at():
+    # updated_at moves whenever the company edits an old posting; it made old jobs look new.
+    body = {"jobs": [{"id": 1, "title": "DevOps Engineer", "location": {"name": "Pune"}, "absolute_url": "https://x/1",
+                      "first_published": "2026-11-01T09:00:00Z", "updated_at": "2026-12-10T10:00:00Z"}]}
+    src = GreenhouseSource([{"name": "Acme", "slug": "acme"}])
+    src.delay_seconds = 0
+    job = src.fetch(client_for({"https://boards-api.greenhouse.io/v1/boards/acme/jobs": body}), Q)[0]
+    assert (job.posted_at.month, job.posted_at.day) == (11, 1)
+
+
 def test_strip_html():
     assert strip_html("<p>Hello&nbsp;<b>world</b></p><script>x()</script>") == "Hello world"
